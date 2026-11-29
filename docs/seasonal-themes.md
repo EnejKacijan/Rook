@@ -59,15 +59,20 @@ adds new files, any combination of seasons merges without conflicts, in any orde
     every text color is resolved against, so it can never weaken contrast;
   - an optional 44×44 motif from `--rook-season-perch`, perched on the top edge of
     Today's main action in its empty right corner, clear of the centered label at 320 px.
-  Never in an active workout, a sheet or a form, and hidden in forced-colors mode. There
-  is no motion, so reduced motion needs no special case. The theme picker shows the
-  same band, wash and motif on the season's tile.
+  Never in an active workout, a sheet or a form, and hidden in forced-colors mode. The
+  theme picker shows the same band, wash and motif on the season's tile.
+- **Daily arrival** (optional): `src/SeasonArrival.jsx` plays a brief motion in the band
+  on the first visit to Today each local day, remembered per season (Winter: snow,
+  Christmas: garland lights). Register a season in `SEASON_ARRIVALS`; its CSS file only
+  draws the static piece (`--rook-season-flake`, `--rook-season-light`) and keyframes stay
+  in `src/personalThemeApp.css`. Reduced motion, forced colors, hidden pages and open
+  sheets skip it without using up the day.
 - **Labels**: the picker's Seasonal group carries one shared note, "Returns every year".
   Tiles keep name, character and window. New and Back stay discovery marks only; there
   is no scarcity label.
 - **Semantics stay fixed**: seasons cannot set warning, error, success, disabled or
   selected roles. `src/seasonalContract.test.js` checks every merged season: scoped
-  rules only, both appearances decorated, no motion or network assets, only
+  rules only, both appearances decorated, no motion in season files, no network assets, only
   `--rook-season-*` properties, and every shade at least 0.075 OKLab from error and
   warning colors. The contrast report test covers all seasonal shades and tones.
 

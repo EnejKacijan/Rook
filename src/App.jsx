@@ -21,7 +21,7 @@ import { subscribeNativeForeground } from './nativeLifecycle.js';
 import { presentNativeFile } from './platformFileActions.js';
 import { handleExternalLinkClick } from './externalLink.js';
 import { PersonalThemesProvider, usePersonalThemes } from './PersonalThemesContext.jsx';
-import { SeasonArrival } from './SeasonArrival.jsx';
+import { SeasonArrival, seasonHasArrival } from './SeasonArrival.jsx';
 import { ProfileTrainingStreak, StreakReward } from './TrainingStreak.jsx';
 import { completedActivityStreakGain, completedWorkoutStreakGain } from './trainingStreak.js';
 import { ThemeNewBadge } from './ThemeNewBadge.jsx';
@@ -21388,7 +21388,8 @@ function HydratedApp({startup,placements}) {
     <MissedWorkoutFeedbackProvider state={state} update={update} onViewSchedule={()=>setDetail({flexibleWeek:{reviewExisting:true}})}>
     <div className="app-shell">
       <div className="app-content" ref={backgroundRef}>
-        {page === 'today' && !seasonalTransitionBlocked && personalThemes.personalTheme?.basePalette === 'winter' && <SeasonArrival/>}
+        {page === 'today' && !seasonalTransitionBlocked && seasonHasArrival(personalThemes.personalTheme?.basePalette) &&
+          <SeasonArrival key={personalThemes.personalTheme.basePalette} season={personalThemes.personalTheme.basePalette}/>}
         {['workout','complete'].includes(page) ? <WorkoutMotion kind="completion" identity={page}>{content}</WorkoutMotion> : content}
         {(!detail || detailClosing) &&
           !repairPreview &&
