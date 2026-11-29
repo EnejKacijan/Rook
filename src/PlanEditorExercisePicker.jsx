@@ -28,6 +28,7 @@ export function PlanEditorExercisePicker({ catalog, day, images, onSelect, onCan
     const screen = picker?.closest('.detail-screen, .sheet');
     if (!screen) return;
     let frame = 0;
+    let viewport;
     const reveal = () => {
       frame = 0;
       const input = picker.querySelector('input');
@@ -38,7 +39,6 @@ export function PlanEditorExercisePicker({ catalog, day, images, onSelect, onCan
       const panel = screen.getBoundingClientRect();
       const headerBottom = screen.querySelector('.detail-header, .sheet-header-chrome')?.getBoundingClientRect().bottom || panel.top;
       const footer = screen.querySelector('.sheet-action-footer:not([hidden])');
-      const viewport = window.visualViewport;
       const top = Math.max(panel.top, headerBottom) + 12;
       const bottom = Math.min(panel.bottom, footer?.getBoundingClientRect().top ?? panel.bottom, viewport ? viewport.offsetTop + viewport.height : window.innerHeight) - 12;
       // Reserve one result as well as the caret. The shared footer already
@@ -50,7 +50,7 @@ export function PlanEditorExercisePicker({ catalog, day, images, onSelect, onCan
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(reveal); };
     picker.addEventListener('focusin', schedule);
-    const release = observeVisibleViewport(schedule);
+    const release = observeVisibleViewport(state => { viewport = state; schedule(); });
     schedule();
     return () => { cancelAnimationFrame(frame); picker.removeEventListener('focusin', schedule); release(); };
   }, [candidates]);

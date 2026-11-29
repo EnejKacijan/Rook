@@ -22,6 +22,23 @@ it('keeps normal sheet geometry closed, bounds co-resized sheets, and restores e
   resize(844); expect(layer.style.height).toBe('700px'); expect(layer.style.top).toBe('3px'); expect(panel.style.maxHeight).toBe('650px');
   expect(panel.hasAttribute('data-sheet-keyboard-open')).toBe(false);
 });
+it('bounds stale modal pan without losing valid keyboard or zoom offsets',()=>{
+  bind();
+  resize(844,340);
+  expect(layer.style.height).toBe('844px');
+  expect(layer.style.paddingTop).toBe('0px');
+  resize(480,48);
+  expect(layer.style.paddingTop).toBe('48px');
+  expect(layer.style.paddingBottom).toBe('316px');
+  resize(844,340);
+  expect(layer.style.height).toBe('844px');
+  expect(layer.style.paddingTop).toBe('0px');
+  expect(layer.style.paddingBottom).toBe('0px');
+  Object.assign(vv,{height:422,offsetTop:80,scale:2});
+  vv.dispatchEvent(new Event('resize'));
+  expect(layer.style.paddingTop).toBe('80px');
+  expect(panel.hasAttribute('data-sheet-keyboard-open')).toBe(false);
+});
 it('retains closed geometry before a sheet opens even when both viewports already shrank',()=>{
   releases.push(observeVisibleViewport()); resize(480,24);
   bind({keyboardOnly:true}); expect(panel.hasAttribute('data-sheet-keyboard-open')).toBe(true);

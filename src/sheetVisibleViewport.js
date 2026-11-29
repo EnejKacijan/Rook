@@ -11,12 +11,18 @@ export function observeVisibleViewport(onChange = () => {}) {
     const heights = new Map();
     const read = () => {
       const width = window.innerWidth;
-      const unscaledHeight = viewport.height * (viewport.scale || 1);
+      const scale = viewport.scale || 1;
+      const unscaledHeight = viewport.height * scale;
       // WebKit can shrink both viewports; retain unobscured geometry across
       // panel changes. Focus, browser chrome (<100px), and zoom aren't keyboards.
       const reference = Math.max(heights.get(width) || 0, window.innerHeight, document.documentElement.clientHeight, unscaledHeight);
       heights.set(width, reference);
-      return { height: viewport.height, offsetTop: viewport.offsetTop, referenceHeight: reference, keyboardOpen: reference - unscaledHeight > 100 };
+      // WebKit can deliver a pan from the previous keyboard frame alongside
+      // the restored viewport height. Bound the offset once for all consumers
+      // so a stale reading cannot push a full-height panel off the screen.
+      const reportedTop = viewport.offsetTop || 0;
+      const offsetTop = scale === 1 ? Math.min(Math.max(0, reportedTop), reference - unscaledHeight) : reportedTop;
+      return { height: viewport.height, offsetTop, scale, referenceHeight: reference, keyboardOpen: reference - unscaledHeight > 100 };
     };
     const refresh = () => {
       const next=read();
@@ -103,7 +109,7 @@ export function bindSheetVisibleViewport(screen, onChange = () => {}, { fullPage
     owner = { consumers: new Set(), state: null, apply: () => {
       const state = owner.state;
       if (!state) return;
-      const reduced = state.referenceHeight - state.height > 2 && (window.visualViewport.scale || 1) === 1;
+      const reduced = state.referenceHeight - state.height > 2 && state.scale === 1;
       if (stableTop && layer) {
         // Geometry, not activeElement, ends keyboard mode (Done can retain focus).
         if (reduced) { pinned = true; changed = true; }

@@ -42,8 +42,46 @@ it('accessory changes and repeated opening do not accumulate bottom insets',()=>
  }
 });
 it('reacts to Safari visual viewport pan independently of resize',()=>{
- release=bindCoachViewport(screen,transcript);vv.offsetTop=27;vv.dispatchEvent(new Event('scroll'));expect(screen.style.top).toBe('27px');
+ release=bindCoachViewport(screen,transcript);
+ vv.height=480;vv.dispatchEvent(new Event('resize'));
+ vv.offsetTop=27;vv.dispatchEvent(new Event('scroll'));expect(screen.style.top).toBe('27px');
 });
+it('keeps the page anchored when iOS reports a pan before resize or after keyboard dismissal',()=>{
+ release=bindCoachViewport(screen);
+ vv.offsetTop=350; vv.dispatchEvent(new Event('scroll'));
+ expect(screen.style.top).toBe('0px');
+ expect(screen.style.height).toBe('844px');
+ vv.height=560; vv.dispatchEvent(new Event('resize'));
+ expect(screen.style.top).toBe('284px');
+ expect(screen.hasAttribute('data-coach-keyboard-open')).toBe(true);
+ vv.height=844; vv.dispatchEvent(new Event('resize'));
+ expect(screen.style.top).toBe('0px');
+ expect(screen.hasAttribute('data-coach-keyboard-open')).toBe(false);
+});
+
+it('keeps native iPhone focus while briefly preventing page reveal of the composer',()=>{
+ vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone');
+ const frame=vi.fn();
+ vi.stubGlobal('requestAnimationFrame', frame);
+ vi.stubGlobal('cancelAnimationFrame', vi.fn());
+ screen.innerHTML='<form class="coach-input"><textarea>Unsent draft</textarea></form>';
+ const input=screen.querySelector('textarea');
+ vi.spyOn(input,'getBoundingClientRect').mockReturnValue({bottom:764});
+ release=bindCoachViewport(screen);
+ input.focus();
+ expect(document.activeElement).toBe(input);
+ expect(input.value).toBe('Unsent draft');
+ expect(input.style.getPropertyValue('translate')).toBe('0 -764px');
+ expect(screen.style.top).toBe('0px');
+ frame.mock.calls[0][0]();
+ expect(input.style.getPropertyValue('translate')).toBe('');
+ input.blur();
+ input.focus();
+ release();
+ release=null;
+ expect(input.style.getPropertyValue('translate')).toBe('');
+});
+
 it('keyboard closure restores full geometry and the existing safe-area token',()=>{
  release=bindCoachViewport(screen,transcript);vv.height=450;vv.dispatchEvent(new Event('resize'));vv.height=844;vv.dispatchEvent(new Event('resize'));
  expect(screen.style.height).toBe('844px');expect(screen.style.getPropertyValue('--sheet-action-safe-bottom')).toBe('env(safe-area-inset-bottom, 0px)');
