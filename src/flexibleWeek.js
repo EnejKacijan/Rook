@@ -299,10 +299,12 @@ export function linkedScheduleChanges(state, sessionId) {
   const stored=records(state), source=stored.find(record=>record.id===sessionId);
   if(!source)return [];
   const linked=new Set([source]);
-  // Follow only the occupants of dates this restoration needs to free.
+  // Follow the occupants of dates this restoration needs to free.
   for(const change of linked) {
     for(const record of stored) {
-      if(!occurrenceIsSkipped(state,record) && record.originalDate!==record.scheduledDate && record.scheduledDate===change.originalDate)linked.add(record);
+      if(record.originalDate===record.scheduledDate || record.scheduledDate!==change.originalDate)continue;
+      // A reciprocal swap can carry a skip to the other occurrence's date.
+      if(!occurrenceIsSkipped(state,record) || record.originalDate===change.scheduledDate)linked.add(record);
     }
   }
   return [...linked];
@@ -534,16 +536,31 @@ function buildFlexibleWeekProposal(state, request, today, {sessions, hasConflict
     recoveryShift=shift.details;
   } else if (request.mode === 'swap') {
     const first = byId.get(request.sessionId), second = byId.get(request.otherSessionId);
-    const eligible = item => item && movable(item) && item.status !== 'optional' &&
+    const eligibleSlot = item => item && !item.optional && !item.workout?.optional &&
       item.scheduledDate >= weekKey(today) && item.scheduledDate <= end &&
       item.originalDate >= (state.program.trainingBlock?.startDate || isoDay(state.program.createdAt || today)) &&
       !state.program.trainingBlock?.completed && state.activeOptionalSession?.date !== item.scheduledDate &&
       !(state.todayAdaptation?.programDayId === item.workoutId && state.todayAdaptation.date === item.scheduledDate);
-    if (!eligible(first) || !eligible(second) || first.logicalSessionId === second.logicalSessionId || first.scheduledDate === second.scheduledDate)
-      return fail('Choose two uncompleted, unreserved sessions within this week and the next 14 days.');
-    if (missedMoveIsBackward(first,second.scheduledDate,today) || missedMoveIsBackward(second,first.scheduledDate,today))
-      return fail('Move missed workouts forward to today or a later date, on or after their original scheduled date.');
-    push(first, second.scheduledDate);
+    if (!eligibleSlot(first) || !eligibleSlot(second) || !movable(first) || first.status === 'optional' ||
+      first.logicalSessionId === second.logicalSessionId || first.scheduledDate === second.scheduledDate)
+      return fail('Choose two eligible workouts within this week and the next 14 days.');
+    const swapsSkip = second.status === 'skipped';
+    if (swapsSkip) {
+      const week = weekKey(today);
+      const explicitSkip = state.flexibleWeek?.sessions?.[second.logicalSessionId]?.skipped;
+      const resolved = state.program.trainingBlock?.resolvedSkips?.some(skip=>skip.logicalSessionId===second.logicalSessionId);
+      if (first.status !== 'planned' || first.scheduledDate < today || weekKey(first.scheduledDate) !== week ||
+        weekKey(second.scheduledDate) !== week || !explicitSkip || resolved ||
+        first.workout.trainingBlock?.blockWeekNumber !== second.workout.trainingBlock?.blockWeekNumber)
+        return fail('Choose a skipped workout and an upcoming workout from the same week.');
+    } else {
+      if (!movable(second) || second.status === 'optional')
+        return fail('Choose two eligible workouts within this week and the next 14 days.');
+      if (missedMoveIsBackward(first,second.scheduledDate,today) || missedMoveIsBackward(second,first.scheduledDate,today))
+        return fail('Move missed workouts forward to today or a later date, on or after their original scheduled date.');
+    }
+    // Swap the workouts while leaving the skipped date skipped.
+    push(first, second.scheduledDate, swapsSkip);
     push(second, first.scheduledDate);
   } else if (request.mode === 'skip' || request.mode === 'move') {
     const item = byId.get(request.sessionId);
@@ -667,10 +684,11 @@ function buildFlexibleWeekProposal(state, request, today, {sessions, hasConflict
       changes,availabilitySchedule,...availabilityDetails,adaptationConflict:false,warnings:[]};
   } else return fail('Choose how you want to adjust the week.');
   if (!changes.length && !availabilitySchedule && request.mode !== 'restore') return fail('No schedule changes are needed.');
-  let final = all.filter(i => i.status !== 'skipped').map(i => {
-    const change = changes.find(c => c.logicalSessionId === i.logicalSessionId);
-    return change?.skipped ? null : { ...i, scheduledDate: change?.toDate || i.scheduledDate };
-  }).filter(Boolean);
+  let final = all.flatMap(item => {
+    const change = changes.find(c => c.logicalSessionId === item.logicalSessionId);
+    if (change) return change.skipped ? [] : [{ ...item, scheduledDate: change.toDate }];
+    return item.status === 'skipped' ? [] : [item];
+  });
   if (request.combinedProposal) {
     const ids=request.combinedProposal.sourceSessions.map(s=>s.logicalSessionId);
     final=final.filter(item=>!ids.includes(item.logicalSessionId));

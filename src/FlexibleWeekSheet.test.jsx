@@ -275,3 +275,21 @@ it('externally starting the selected occurrence during Train Today returns to cu
  const state=fixture('2026-08-31'),source=missedFlexibleSessions(state)[0],update=vi.fn();render(state,{sessionId:source.logicalSessionId},update);act(()=>button('TRAIN TODAY').click());
  render({...state,activeWorkout:startWorkout(state,source.workout)},{sessionId:source.logicalSessionId},update);act(()=>button('Back').click());expect(document.querySelector('h1').textContent).toBe('What changed?');expect(update).not.toHaveBeenCalled();
 });
+
+it('labels a skipped swap choice and previews which workout will be skipped',()=>{
+ vi.setSystemTime(new Date('2026-09-02T12:00:00'));
+ const state=fixture('2026-08-31');
+ const [monday,wednesday]=flexibleSessions(state).filter(item=>['2026-08-31','2026-09-02'].includes(item.scheduledDate));
+ const skipped=applyFlexibleWeek(state,proposeFlexibleWeek(state,{mode:'skip',sessionId:monday.logicalSessionId})).state;
+ const update=vi.fn(),close=vi.fn();
+ render(skipped,{sessionId:wednesday.logicalSessionId,swap:true},update,close);
+ const row=document.querySelector('[data-session-id="'+monday.logicalSessionId+'"]');
+ expect(row.querySelector('small').textContent).toBe('Skipped · Mon, Aug 31');
+ act(()=>row.click());
+ const descriptions=[...document.querySelectorAll('.flexible-week-review article span')].map(node=>node.textContent);
+ expect(descriptions).toEqual(['Wed, Sep 2 → Skipped · Mon, Aug 31','Skipped · Mon, Aug 31 → Wed, Sep 2']);
+ expect(update).not.toHaveBeenCalled();
+ act(()=>button('SWAP WORKOUTS').click());
+ expect(update).toHaveBeenCalledOnce();
+ expect(close).toHaveBeenCalledOnce();
+});

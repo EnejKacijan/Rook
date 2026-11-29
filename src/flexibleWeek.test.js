@@ -1,8 +1,9 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { blankState, buildProgram, completeWorkout, currentWeekSchedule, deserializeState, plannedWorkoutForDate, startWorkout } from './domain.js';
 import { weeklyPerformanceReview } from './performanceInsights.js';
-import { addCalendarDays, applyFlexibleWeek, flexibleSessions, missedFlexibleSessions, proposeFlexibleWeek, flexibleWeekConflict, temporaryScheduleReview } from './flexibleWeek.js';
+import { addCalendarDays, applyFlexibleWeek, flexibleSessions, missedFlexibleSessions, proposeFlexibleWeek, flexibleWeekConflict, temporaryScheduleReview, createFlexibleWeekPlanner, flexibleOccurrenceForDate, linkedScheduleChanges } from './flexibleWeek.js';
 import { buildBackupArchive, parseBackupArchive } from './backup.js';
+import {scheduleRevisionUndo, undoScheduleRevision} from './scheduleTransactions.js';
 
 function fixture(days = ['Mon', 'Wed', 'Fri']) {
   const state = blankState();
@@ -184,4 +185,50 @@ describe('Flexible Week logical sessions', () => {
     expect(weeklyPerformanceReview(state,'2026-09-05').blockContext.weeks).toEqual([1,2]);
   });
   for (const [from, to] of [['2026-09-06','2026-09-07'],['2026-09-30','2026-10-01'],['2026-12-31','2027-01-01'],['2026-03-29','2026-03-30']]) it(`local calendar arithmetic ${from} → ${to}`, () => expect(addCalendarDays(from, 1)).toBe(to));
+});
+
+describe('Swapping with a skipped workout', () => {
+  function skippedMonday() {
+    vi.setSystemTime(new Date('2026-09-02T12:00:00'));
+    const state = fixture();
+    const monday = flexibleOccurrenceForDate(state, '2026-08-31');
+    const result = applyFlexibleWeek(state, proposeFlexibleWeek(state, {mode: 'skip', sessionId: monday.logicalSessionId}));
+    expect(result.status).toBe('applied');
+    return result.state;
+  }
+
+  it('moves the skipped session to the planned date, keeps the old date skipped and supports Undo', () => {
+    const state = skippedMonday();
+    const monday = flexibleOccurrenceForDate(state, '2026-08-31');
+    const wednesday = flexibleOccurrenceForDate(state, '2026-09-02');
+    expect(createFlexibleWeekPlanner(state).swaps(wednesday.logicalSessionId)).toEqual(expect.arrayContaining([
+      expect.objectContaining({status:'skipped', logicalSessionId:monday.logicalSessionId}),
+    ]));
+    const proposal = proposeFlexibleWeek(state,{mode:'swap',sessionId:wednesday.logicalSessionId,otherSessionId:monday.logicalSessionId});
+    const {status,state:swapped} = applyFlexibleWeek(state,proposal);
+    expect(status).toBe('applied');
+    expect(flexibleOccurrenceForDate(swapped, '2026-09-02')).toMatchObject({status:'planned',logicalSessionId:monday.logicalSessionId});
+    expect(flexibleOccurrenceForDate(swapped, '2026-08-31')).toMatchObject({status:'skipped',logicalSessionId:wednesday.logicalSessionId});
+    expect(linkedScheduleChanges(swapped, monday.logicalSessionId).map(record=>record.id)).toContain(wednesday.logicalSessionId);
+    expect(missedFlexibleSessions(swapped)).toHaveLength(0);
+    expect(flexibleWeekConflict(swapped)).toBe(false);
+    expect(swapped.workouts).toEqual(state.workouts);
+    expect(swapped.program).toEqual(state.program);
+    expect(weeklyPerformanceReview(swapped).skipped).toBe(1);
+    const undone = undoScheduleRevision(swapped, scheduleRevisionUndo(state,swapped));
+    expect(undone.flexibleWeek.sessions).toEqual(state.flexibleWeek.sessions);
+    expect(flexibleOccurrenceForDate(undone,'2026-09-02').logicalSessionId).toBe(wednesday.logicalSessionId);
+  });
+
+  it('does not offer a skip across weeks or after it was archived in block progress', () => {
+    const state = skippedMonday();
+    const skipped = flexibleOccurrenceForDate(state, '2026-08-31');
+    const wednesday = flexibleOccurrenceForDate(state, '2026-09-02');
+    const followingWeek = flexibleOccurrenceForDate(state, '2026-09-09');
+    const request = sessionId=>({mode:'swap',sessionId,otherSessionId:skipped.logicalSessionId});
+    expect(proposeFlexibleWeek(state,request(followingWeek.logicalSessionId)).status).toBe('conflict');
+    state.program.trainingBlock.resolvedSkips = [{logicalSessionId:skipped.logicalSessionId,blockWeekNumber:1}];
+    expect(proposeFlexibleWeek(state,request(wednesday.logicalSessionId)).status).toBe('conflict');
+    expect(createFlexibleWeekPlanner(state).swaps(wednesday.logicalSessionId).some(item=>item.status==='skipped')).toBe(false);
+  });
 });

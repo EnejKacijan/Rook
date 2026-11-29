@@ -239,6 +239,7 @@ export function FlexibleWeekSheet({ state, update, close, Header, request = {}, 
   const editSchedule=()=>{setFocusedChangeId(null);setSteps(['mode']);};
   const swapCandidates = useMemo(()=>item && ['more','swap','destination'].includes(step) ? planner.swaps(sessionId) : [],[planner,item,step,sessionId]);
   const simpleSwap = proposal?.request.mode === 'swap';
+  const swapsSkippedWorkout = simpleSwap && proposal.changes.some(change=>change.skipped);
   const simpleMove = proposal?.request.mode === 'move' && !proposal.adaptationConflict;
   const firstWeekMove=simpleMove&&item?.firstPlanWeek&&item.logicalSessionId===proposal.request.sessionId;
   const resolutionRow=proposal?.availabilitySchedule?.find(c=>c.logicalSessionId===resolutionSessionId);
@@ -529,8 +530,8 @@ export function FlexibleWeekSheet({ state, update, close, Header, request = {}, 
     </>}
     {step === 'swap' && item && <>
       <h1>Swap with another workout</h1><p>{item.workout.name} · {dateLabel(item.scheduledDate)}</p>
-      <div className="adjust-option-list">{swapCandidates.map(s=><button className="choice-row rook-menu-navigation" key={s.logicalSessionId} data-session-id={s.logicalSessionId} onClick={()=>review({mode:'swap',sessionId,otherSessionId:s.logicalSessionId})}><span className="rook-menu-copy"><strong>{s.workout.name}</strong><small>{dateLabel(s.scheduledDate)}</small></span><NavigationChevron/></button>)}</div>
-      {!swapCandidates.length && <p>No eligible workouts to swap. Completed, active, skipped and reserved sessions stay fixed.</p>}
+      <div className="adjust-option-list">{swapCandidates.map(s=><button className="choice-row rook-menu-navigation" key={s.logicalSessionId} data-session-id={s.logicalSessionId} onClick={()=>review({mode:'swap',sessionId,otherSessionId:s.logicalSessionId})}><span className="rook-menu-copy"><strong>{s.workout.name}</strong><small>{s.status==='skipped'?'Skipped · ':''}{dateLabel(s.scheduledDate)}</small></span><NavigationChevron/></button>)}</div>
+      {!swapCandidates.length && <p>No eligible workouts to swap.</p>}
     </>}
     {step === 'destination' && item && <>
       <h1>{firstWeekDestination?'Schedule':'Move'} {item.workout.name}</h1><p>{firstWeekDestination?`From this week’s plan · ${dateLabel(item.originalDate)}`:missedDestination ? `From ${dateLabel(item.scheduledDate)}` : `Currently ${dateLabel(item.scheduledDate)}. Choose a new date.`}</p>
@@ -600,7 +601,17 @@ export function FlexibleWeekSheet({ state, update, close, Header, request = {}, 
           <button className="text-button" onClick={()=>openResolution(c.logicalSessionId,'skip-confirm')}>Skip this workout</button>
         </div>}
         {c.resolution && <button className="text-button flexible-resolution-edit" aria-label={`Change resolution for ${c.name}`} onClick={()=>changeResolution(resolutions.filter(r=>r.sessionId!==c.logicalSessionId),c.combined?null:combinedProposal)}>Change</button>}
-      </article>) : proposal.changes.map(c => <article key={c.logicalSessionId}><strong>{c.name}</strong><span>{firstWeekMove?'From weekly plan · ':''}{dateLabel(c.fromDate)} → {c.skipped ? 'Skipped' : dateLabel(c.toDate)}</span>{!c.skipped&&c.blockWeekNumber&&weekKey(c.toDate)!==weekKey(c.originalDate)&&<small>Program week {c.blockWeekNumber}</small>}</article>)}</div>
+      </article>) : proposal.changes.map(change => {
+        let from = dateLabel(change.fromDate), to = dateLabel(change.toDate);
+        if (firstWeekMove) from = 'From weekly plan · ' + from;
+        else if (swapsSkippedWorkout && !change.skipped) from = 'Skipped · ' + from;
+        if (change.skipped) to = swapsSkippedWorkout ? 'Skipped · ' + to : 'Skipped';
+        return <article key={change.logicalSessionId}>
+          <strong>{change.name}</strong><span>{from} → {to}</span>
+          {!change.skipped && change.blockWeekNumber && weekKey(change.toDate)!==weekKey(change.originalDate) &&
+            <small>Program week {change.blockWeekNumber}</small>}
+        </article>;
+      })}</div>
       {proposal.availabilitySchedule?.some(c=>c.fromDate===c.toDate&&!c.skipped&&!c.combined&&!c.resolution)&&<ReviewDetails title="Unchanged workouts"><div className="flexible-week-review">{proposal.availabilitySchedule.filter(c=>c.fromDate===c.toDate&&!c.skipped&&!c.combined&&!c.resolution).map(c=><article key={c.logicalSessionId}><strong>{c.name}</strong><span>{dateLabel(c.toDate)}</span></article>)}</div></ReviewDetails>}
       {combinedProposal && <button className="text-button" onClick={()=>{setCombinePreview(combinedProposal);setStep('combine-preview');}}>Review combined workout</button>}
       {proposal.dateConflicts?.map(conflict=><p className="sheet-footnote" key={conflict.date}>{dateLabel(conflict.date)} already has {conflict.name}. That workout stays in place; this date is not used.{proposal.unresolvedCount>0?' Choose another date.':''}</p>)}
