@@ -5034,11 +5034,10 @@ export function Today({
   const canShowMissed = viewingToday && !trackedActive;
   const showMissedReminder = canShowMissed && !scheduleReview.unresolved.length;
   const missedReminderHidden = isMissedReminderHidden(state,missedSessions);
-  const combineHint = showMissedReminder && !missedReminderHidden && !todayEditMode && onCombineWorkouts
-    && combineDiscovery.available && combineDiscovery.hasMissed
-    ? <CombineWorkoutHint onStart={onCombineWorkouts}/> : null;
+  const showCombineHint = showMissedReminder && !missedReminderHidden && !todayEditMode && onCombineWorkouts
+    && combineDiscovery.available && combineDiscovery.hasMissed;
   const focusTodayOptions = () => focusNavigationTarget(todayOptionsButton.current);
-  const missedReminder = showMissedReminder && <MissedWorkoutSummary state={scheduleState.current} update={update} today={todayKey} sessions={missedSessions}
+  const missedReminder = (compact = false) => showMissedReminder && <MissedWorkoutSummary state={scheduleState.current} update={update} today={todayKey} sessions={missedSessions} compact={compact}
     onHide={focusTodayOptions} onSelect={request=>{focusTodayOptions();setDetail({flexibleWeek:request});}}/>;
   const temporaryPeriod = temporaryPlanStatus(state);
   const openDayActions = (date, trigger) => {
@@ -5066,7 +5065,7 @@ export function Today({
         <ExerciseNavigationButton className="list-row today-recovered-workout-switch" onClick={()=>{setSelectedOneOff(showingOneOff?null:oneOff.id);setStartError('');}}>
           <span><strong>{additionalRepeat ? (showingOneOff ? 'View planned workout' : 'View extra workout') : (showingOneOff ? 'View other workout' : 'View one-off workout')}</strong><small>{showingOneOff?(scheduled.template.workoutName||scheduled.template.name):(oneOff.workoutName||oneOff.name)}</small></span><NavigationChevron/>
         </ExerciseNavigationButton>}
-      {showMissed && missedReminder}
+      {showMissed && missedReminder()}
       {planReady && (
         <PlanReadyNotice
           workoutToday={workoutToday}
@@ -5241,18 +5240,17 @@ export function Today({
         {viewingToday && state.program.trainingBlock?.completed && <section className="block-complete-card"><Eyebrow>BLOCK COMPLETE</Eyebrow><strong>{state.program.trainingBlock.name}</strong><p>Review the completed block before choosing what comes next.</p><button className="text-button" onClick={()=>setDetail('block-review')}>REVIEW BLOCK</button></section>}
         {viewingToday && <YearReviewTodayCard state={state} open={year=>setDetail({yearReview:{year}})} />}
         <section className="rest-day-state">
-          {dayHeader(movedAwayRest ? displayDate(selectedDate) : 'REST DAY')}
+          {dayHeader(displayDate(selectedDate))}
           <h1>{deloadRest?'Rest week':'Rest day'}</h1>
-          <p>
+          {(movedAwayRest || pastRestDay) && <p>
             {movedAwayRest ? "No workout scheduled for this day." : isHistoricalWeek
               ? "No workout was planned on this date."
-              : pastRestDay ? "This was a planned recovery day." : "This is a planned recovery day."}
-          </p>
+              : "This was a planned recovery day."}
+          </p>}
           {movedAwayRest && <div className="today-moved-provenance" aria-label="Moved workouts">{movedAway.map(item=><div key={item.logicalSessionId}>
             <p>{item.workout.name} · {workoutVisibleStatus({status:'moved',destination:displayDate(localDate(item.scheduledDate))})}</p>
             <button type="button" className="text-button" onClick={()=>selectDate(weekday(item.scheduledDate),localDate(item.scheduledDate))}>View workout <span aria-hidden="true">›</span></button>
           </div>)}</div>}
-          {missedReminder}
           <FreestyleEntry state={state} update={update} setPage={setPage} setDetail={setDetail} date={selectedIso}
             historyOnly />
           {upcoming && (
@@ -5283,14 +5281,18 @@ export function Today({
             </div>
           )}
           {!pastRestDay && <div className="rest-day-actions">
+            {missedReminder(true)}
             {viewingToday && <ExerciseNavigationButton className="text-button today-secondary-action" aria-haspopup="dialog"
               onClick={() => setDetail({ restDayAction: { date: selectedIso, kind: 'optional' } })}>
-              <span><span aria-hidden="true">+ </span>Add optional activity</span>
+              <span>Add optional activity</span><NavigationChevron className="inline-navigation-chevron" />
             </ExerciseNavigationButton>}
             <ExerciseNavigationButton className="text-button today-secondary-action" aria-haspopup="dialog"
               onClick={() => setDetail({ restDayAction: { date: selectedIso, kind: 'training' } })}>
               <span>Train anyway</span><NavigationChevron className="inline-navigation-chevron" />
             </ExerciseNavigationButton>
+            {showCombineHint && <ExerciseNavigationButton className="text-button today-secondary-action" onClick={onCombineWorkouts}>
+              <span>Combine two workouts</span><NavigationChevron className="inline-navigation-chevron" />
+            </ExerciseNavigationButton>}
           </div>}
           {viewingToday && !trackedActive && campaignSlot}
           {completedOptional.length > 0 && <section className="rest-day-activity-history" aria-label={viewingToday ? "Today's completed activities" : "Completed activities"}>
@@ -5298,7 +5300,6 @@ export function Today({
             <TodayOptionalActivities state={state} date={selectedIso} setDetail={setDetail} historyOnly />
           </section>}
         </section>
-        {combineHint}
         {undoBanner}
       </main>
     );
@@ -5910,7 +5911,7 @@ export function Today({
         {startError&&<p className="today-start-error" role="alert">{startError}</p>}
         {!completed && <FreestyleEntry state={state} update={update} setPage={setPage} setDetail={setDetail} date={selectedIso} historyOnly />}
       </section>
-      {combineHint}
+      {showCombineHint && <CombineWorkoutHint onStart={onCombineWorkouts}/>}
       {viewingToday && !trackedActive && !todayEditMode && campaignSlot}
       {!fullyCompleted && <section className={`exercise-preview${todayEditMode ? " is-editing" : ""}`}>
         <div className="today-exercise-edit-header">

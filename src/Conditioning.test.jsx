@@ -36,11 +36,11 @@ function mount(detailValue = null, activeScreen = false) {
   }
   act(() => root.render(<Harness />)); advance(300);
 }
-const open = () => { click(button('+ Add optional activity')); advance(300); click(button('ConditioningOptional cardio / conditioning work.')); advance(300); };
+const open = () => { click(button('Add optional activity')); advance(300); click(button('ConditioningOptional cardio / conditioning work.')); advance(300); };
 it('A/B: Rest day keeps recovery copy and groups Light cardio and Conditioning inside the chooser', () => {
-  mount(); expect(document.querySelector('.rest-day-state').textContent).toContain('Rest dayThis is a planned recovery day.');
+  mount(); expect(document.querySelector('.rest-day-state h1').textContent).toBe('Rest day');
   expect(document.querySelector('.today-optional-actions')).toBeNull();
-  click(button('+ Add optional activity')); advance(300);
+  click(button('Add optional activity')); advance(300);
   click(button('Light cardioEasy aerobic movement.')); advance(300);
   expect([...document.querySelectorAll('[role="radio"]')].map(node => node.textContent)).toEqual(['Easy', 'Moderate']); expect(current).toEqual(initial);
 });

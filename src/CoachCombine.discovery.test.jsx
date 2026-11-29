@@ -77,16 +77,17 @@ it('waits for Coach availability and does not replay an abandoned navigation',as
  expect(AIService.coach).not.toHaveBeenCalled();await render({entryIntent:null,availability:{state:'ready'}});
  expect(AIService.coach).not.toHaveBeenCalled();
 });
-it('Today shows the hint on the real date until the missed reminder is hidden',async()=>{
+it('Rest day shows a concise combine row until the missed reminder is hidden',async()=>{
  const state=fixture(),start=vi.fn(),props={state,update:()=>{},setPage:()=>{},setDetail:()=>{},onCombineWorkouts:start};
  await act(async()=>root.render(<Today {...props}/>));
- expect(host.textContent).toContain('Choose two available sessions and review one workout.');
- act(()=>button('Combine two workouts for todayChoose two available sessions and review one workout.').click());expect(start).toHaveBeenCalledOnce();
+ expect(host.querySelector('.rest-day-actions').lastElementChild).toBe(button('Combine two workouts'));
+ expect(host.textContent).not.toContain('Choose two available sessions and review one workout.');
+ act(()=>button('Combine two workouts').click());expect(start).toHaveBeenCalledOnce();
  const hidden = dismissMissedReminder(state,{persist:()=>true});
  await act(async()=>root.render(<Today {...props} state={hidden}/>));
- expect(host.querySelector('.combine-discovery-hint')).toBeNull();
+ expect(button('Combine two workouts')).toBeUndefined();
  await act(async()=>root.render(<Today {...props} state={{...state,selectedDate:'2026-09-09'}}/>));
- expect(host.querySelector('.combine-discovery-hint')).toBeNull();
+ expect(button('Combine two workouts')).toBeUndefined();
  await act(async()=>root.render(<TodayActionsSheet {...props} state={hidden} close={()=>{}} date={isoDay()} hasWorkout/>));
  expect(host.textContent).toContain('Combine two workouts');
 });

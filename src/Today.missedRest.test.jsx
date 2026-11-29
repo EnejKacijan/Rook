@@ -21,13 +21,21 @@ const sheet=(state,request)=>act(()=>root.render(<FlexibleWeekSheet state={state
 it.each([0,1,2,3])('rest hierarchy and routing with %i missed occurrences',count=>{
  const state=todayMissedRestFixture({count}),before=serializeState(state);draw(state);
  const rest=document.querySelector('.rest-day-state'),summary=document.querySelector('.today-missed-row');
- expect(rest).not.toBeNull();expect(rest.textContent).toContain('This is a planned recovery day.');
+ expect(rest).not.toBeNull();expect(rest.querySelector('h1').textContent).toBe('Rest day');expect(rest.querySelector('.today-day-header .eyebrow').textContent).toMatch(/Saturday, Sep 19/i);
  expect(document.body.textContent).not.toMatch(/View all|Oldest:|Train today instead|Choose exercises as you go/);
  expect(Boolean(summary)).toBe(count>0);
  expect(document.querySelectorAll('.today-missed-row')).toHaveLength(count>0?1:0);
  expect(document.querySelectorAll('.missed-reminder-hide')).toHaveLength(count>0?1:0);
- if(count){expect(rest.contains(summary)).toBe(true);expect(rest.querySelector('p').compareDocumentPosition(summary)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();expect(summary.compareDocumentPosition(rest.querySelector('.rest-up-next'))&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();click(document.querySelector('.today-missed-open'));expect(detail).toHaveBeenCalledWith({flexibleWeek:count===1?{sessionId:missedFlexibleSessions(state)[0].logicalSessionId}:{missed:true}});}
- expect(rest.querySelector('.rest-up-next-row').tagName).toBe('BUTTON');expect(rest.querySelector('.rest-freestyle-action')).toBeNull();expect(rest.querySelector('.rest-day-actions').textContent).toBe('+ Add optional activityTrain anyway');
+ if(count){
+  const row=summary.querySelector('.today-missed-open');
+  expect(summary.classList.contains('is-compact')).toBe(true);
+  expect(rest.querySelector('.rest-up-next').compareDocumentPosition(summary)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(row.textContent).toBe(count+' missed workout'+(count===1?'':'s'));
+  expect(summary.querySelector('.today-missed-workout')).toBeNull();
+  click(row);expect(detail).toHaveBeenCalledWith({flexibleWeek:count===1?{sessionId:missedFlexibleSessions(state)[0].logicalSessionId}:{missed:true}});
+ }
+ expect(rest.querySelector('.rest-up-next-row').tagName).toBe('BUTTON');expect(rest.querySelector('.rest-freestyle-action')).toBeNull();
+ expect([...rest.querySelectorAll('.rest-day-actions > button')].map(node=>node.textContent)).toEqual(['Add optional activity','Train anyway']);
  expect(serializeState(state)).toBe(before);
  if(count)expect(update.mock.calls[0][1].persistedState).toEqual({...state,dismissedMissedReminderKey:expect.any(String)});
  else expect(update).not.toHaveBeenCalled();

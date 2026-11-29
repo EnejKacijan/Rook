@@ -14,17 +14,19 @@
 .today-optional-activities { margin-block: 22px; }
 .today-optional-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .today-optional-actions > button { min-height: 44px; height: auto; padding: 8px 0; text-align: left; white-space: normal; font-size: 13px; }
-.rest-day-actions { display: grid; margin-top: 20px; }
+.rest-day-actions { display: grid; margin-top: 12px; }
 .today-screen .today-secondary-action { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; height: auto; padding: 10px 0; text-align: left; white-space: normal; color: var(--rook-accent-text); font-size: 13px; font-weight: 500; line-height: 1.4; }
 .today-secondary-action > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .today-secondary-action > .inline-navigation-chevron { flex: 0 0 auto; }
 .rest-day-activity-history { margin-top: 24px; }
 .rest-day-activity-history > .today-optional-activities { margin-block: 8px 0; }
 .rest-day-activity-history .optional-session-history { margin-top: 0; }
+.rest-day-activity-history .optional-session-note:last-child { border-bottom: 0; }
 .rest-day-action-sheet { display: flex; flex-direction: column; overflow: hidden; }
 .rest-day-action-sheet > .sheet-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain none; }
 .rest-day-action-sheet section + section { margin-top: 24px; }
 .rest-day-choice { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 64px; height: auto; padding: 14px 0; border: 0; border-bottom: 1px solid var(--rook-border); color: var(--rook-text); text-align: left; font: inherit; }
+.rest-day-choice:last-child { border-bottom: 0; }
 .rest-day-choice > span { display: grid; gap: 5px; min-width: 0; }
 .rest-day-choice strong { font-size: 14px; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
 .rest-day-choice small { color: var(--rook-secondary); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }

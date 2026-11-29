@@ -62,7 +62,6 @@
 .active-workout-notice-progress { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .active-workout-notice > button { min-width: 64px; min-height: 44px; padding: 0 7px; color: var(--rook-accent-text); font-size: 11px; font-weight: 800; letter-spacing: .08em; }
 .active-workout-start-lock { max-width: 330px; margin: 20px 0 0 !important; color: #6f6c68; font-size: 13px; line-height: 1.45; }
-.active-workout-notice + .rest-day-state { margin-top: 32px; }
 .today-screen > .active-workout-notice + .today-hero { margin-top: 12px; }
 .plan-ready-notice { position: relative; margin-top: 16px; padding: 12px 42px 12px 13px; border: 1px solid color-mix(in srgb, var(--rook-accent) 16%, transparent); border-radius: 14px; background: var(--rook-accent-soft); }
 .plan-ready-notice > button { position: absolute; top: 3px; right: 4px; width: 36px; height: 36px; padding: 0; border: 0; background: transparent; color: var(--rook-secondary); font-size: 20px; line-height: 1; }
@@ -97,18 +96,18 @@
   }
   .week-strip button:active { transform: none; }
 }
-.rest-day-state { margin-top: 48px; }
+.rest-day-state { margin-top: 32px; }
 .rest-day-state h1 { margin: 10px 0 0; font-size: 36px; }
 .rest-day-state > p { margin-top: 8px; }
 .today-moved-provenance { margin-top:20px; }
 .today-moved-provenance p { margin:0;color:var(--rook-secondary);font-size:14px;overflow-wrap:anywhere; }
 .today-moved-provenance .text-button { min-height:44px;margin:0;padding:8px 0;text-align:left; }
-.rest-up-next { margin-top: 30px; padding-top: 18px; border-top: 1px solid var(--rook-border); }
+.rest-up-next { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--rook-border); }
 .rest-up-next-row { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 44px; margin-top: 4px; padding: 10px 0; border: 0; background: transparent; color: var(--rook-text); text-align: left; }
 .rest-up-next-row > span:first-child { flex: 1; min-width: 0; }
 .rest-up-next time { display: block; color: var(--rook-secondary); font-size: 12px; }
 .rest-up-next-row strong { display: block; margin-top: 5px; font-size: 22px; line-height: 1.2; overflow-wrap: anywhere; }
-.rest-up-next .rest-up-next-descriptor { display: block; margin-top: 4px; color: #6f6c68; font-size: 14px; font-weight: 600; line-height: 1.3; }
+.rest-up-next .rest-up-next-descriptor { display: block; margin-top: 4px; color: var(--rook-secondary); font-size: 14px; font-weight: 600; line-height: 1.3; }
 .rest-up-next-summary { display: block; margin-top: 6px; color: var(--rook-secondary); font-size: 13px; }
 .rest-up-next-chevron { flex: 0 0 auto; color: var(--rook-secondary); font-size: 24px; }
 /* Clip the leading divider when an action wraps onto a new row. */
@@ -148,17 +147,10 @@
 .today-missed-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:12px; margin-top:8px; padding:8px 0; }
 .today-screen > .today-missed-disclosure + .today-hero,
 .today-screen > .today-missed-disclosure + .missed-workout-feedback + .today-hero { margin-top:0; padding-top:12px; }
-/* Disclosure contains the row's margin, so avoid adding the paragraph's formerly
-   collapsed bottom margin to it (including when the reminder is hidden). */
-.rest-day-state > p:has(+ .today-missed-disclosure) { margin-bottom: 0; }
-.rest-day-state > .today-missed-disclosure .today-missed-row { margin-top:8px; }
-/* The row's own margin/padding live inside Disclosure's measured height.
-   Keep the existing 16px/30px Up Next gaps, settling with that same collapse. */
-.rest-day-state > .today-missed-disclosure + .rest-up-next { transition: margin-top 200ms cubic-bezier(.2,0,0,1); }
-.rest-day-state > .today-missed-disclosure.is-open + .rest-up-next { margin-top: 16px; }
-@media (prefers-reduced-motion: reduce) {
-  .rest-day-state > .today-missed-disclosure + .rest-up-next { transition: none; }
-}
+.today-missed-row.is-compact { margin:0; padding:0; }
+.today-missed-row.is-compact .today-missed-open { justify-content:flex-start; }
+.today-missed-row.is-compact .today-missed-label { font-size:.875rem; overflow-wrap:anywhere; }
+
 .today-missed-label { margin:0; color:var(--rook-secondary); font-size:.9375rem; font-weight:500; line-height:1.4; }
 .today-missed-row > .missed-reminder-hide { min-width:44px; min-height:44px; padding:8px 0; color:var(--rook-secondary); font-size:.875rem; }
 .today-missed-open { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-width:0; min-height:44px; padding:4px 0; border:0; background:transparent; color:var(--rook-text); text-align:left; }
