@@ -12,9 +12,9 @@ export function ProfileTrainingStreak({state,Modal,backgroundRef}) {
   const streak = useMemo(() => weeklyTrainingStreak(state), [state.workouts, state.optionalSessions, day]);
   const weeks=value=>`${value} ${value===1?'week':'weeks'}`;
   return <section className="training-streak-card" aria-label="Weekly training streak">
-    <ProfileInformation label={`Weekly streak: ${weeks(streak.current)}. View details`} title="Your weekly streak" Modal={Modal} backgroundRef={backgroundRef}
-      triggerClassName="training-streak-entry" sheetClassName="training-streak-detail"
-      triggerContent={<><span className="training-streak-heading">Weekly streak</span><span className="training-streak-current"><strong>{streak.current}</strong><span>{streak.current===1?'week':'weeks'}</span></span></>}>
+    <ProfileInformation row label={`Weekly streak: ${weeks(streak.current)}. View details`} title="Your weekly streak" Modal={Modal} backgroundRef={backgroundRef}
+      triggerClassName="list-row training-streak-entry" sheetClassName="training-streak-detail"
+      triggerContent={<><span><strong>Weekly streak</strong></span><span className="training-streak-value">{weeks(streak.current)}</span></>}>
       <TrainingStreakDetails streak={streak}/>
     </ProfileInformation>
   </section>;

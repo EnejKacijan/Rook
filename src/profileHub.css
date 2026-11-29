@@ -24,6 +24,16 @@
 .profile-account-entry > .rook-navigation-chevron { flex-shrink: 0; color: var(--rook-secondary); }
 .profile-screen .profile-account-entry:focus-visible { outline: 2px solid var(--rook-accent); outline-offset: 3px; }
 .profile-screen.profile-account-screen > .account-sync-panel { margin-top: 22px; }
+/* Profile entry: one flat row under Current training. The program entry's
+   bottom border is the only divider; the Settings section margin marks the end. */
+.profile-screen .training-streak-card { margin: 0; padding: 0; border: 0; background: none; }
+.profile-screen .training-streak-entry.list-row { min-height: 48px; margin: 0; padding-block: 12px; border-bottom: 0; }
+.training-streak-entry > span:first-child { flex: 1; }
+.training-streak-entry > .training-streak-value {
+  flex-shrink: 0; color: var(--rook-secondary); font-size: 14px; line-height: 1.4;
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.profile-screen .training-streak-entry:focus-visible { outline: 2px solid var(--rook-accent); outline-offset: 3px; }
 .profile-program-entry > span:first-child { min-width: 0; }
 .profile-program-entry > span:last-child { color: var(--rook-secondary); }
 .profile-screen .profile-program-entry p { margin-bottom: 0; }
