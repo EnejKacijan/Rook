@@ -14,10 +14,17 @@ export function readAccountSyncLedger(storage, profileId) {
 }
 
 function writeLedger(storage, ledger) {
-  const raw = JSON.stringify(ledger);
+  // The committed local state supplies upload payloads. The outbox only
+  // needs proposal identity and the mutation receipt, including after reload.
+  const pending = ledger.pending.map(item => {
+    const { entity, ...proposal } = item.proposal;
+    return { ...item, proposal: entity ? { ...proposal, entity: { digest: entity.digest } } : proposal };
+  });
+  const compact = { ...ledger, pending };
+  const raw = JSON.stringify(compact);
   storage.setItem(ACCOUNT_SYNC_LEDGER_KEY, raw);
   if (storage.getItem(ACCOUNT_SYNC_LEDGER_KEY) !== raw) throw failure('ledger-write-failed');
-  return ledger;
+  return compact;
 }
 
 export function ensureAccountSyncLedger(storage, profileId, { accountUid = null, deviceId = globalThis.crypto?.randomUUID?.() } = {}) {
@@ -38,7 +45,7 @@ export function captureAccountSyncMutations(storage, state, generation, { accoun
   if (!profileId || !Number.isSafeInteger(generation) || generation < 0) throw failure('invalid-local-source');
   const ledger = ensureAccountSyncLedger(storage, profileId, { accountUid });
   const entities = syncEntities(state), pending = [...ledger.pending], intents = new Set(ledger.deleteIntents);
-  const allKeys = new Set([...entities.keys(), ...Object.keys(ledger.acknowledged)]);
+  const allKeys = new Set([...entities.keys(), ...Object.keys(ledger.acknowledged), ...pending.map(item => item.proposal.key)]);
   const missingIntent = [];
   for (const entityKey of allKeys) {
     const local = entities.get(entityKey), base = ledger.acknowledged[entityKey];

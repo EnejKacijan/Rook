@@ -5,6 +5,20 @@ const asMap = value => new Map(Object.entries(value || {}));
 const time = () => new Date().toISOString();
 const status = (state, extra = {}) => ({ state, ...extra });
 const blockedCloudError = error => ['permission-denied', 'unauthenticated', 'invalid-argument', 'resource-exhausted', 'lineage-conflict', 'revision-conflict'].includes(error?.code);
+const acknowledgesMutation = (record, profileId, proposal, mutationId) => record?.profileId === profileId
+  && record.lastMutationId === mutationId && record.revision === proposal.baseRevision + 1
+  && record.deleted === (proposal.operation === 'delete') && record.digest === (proposal.entity?.digest ?? null);
+
+export function accountSyncIssueCode(error, fallback) {
+  if (error?.name === 'QuotaExceededError') return 'local-storage-full';
+  if (error?.name === 'SecurityError') return 'local-storage-unavailable';
+  const code = error?.code;
+  return typeof code === 'string' && code !== 'unknown' ? code : fallback;
+}
+
+const cloudReadFailure = (error, pendingCount) => status(blockedCloudError(error) ? 'needs-attention' : 'offline', {
+  pendingCount, category: accountSyncIssueCode(error, 'cloud-read-failed'),
+});
 
 // A single bounded pass. Callers schedule another pass after a local write,
 // foreground, reconnect, or a retry deadline. This never runs inside the
@@ -22,12 +36,12 @@ export async function syncAccountOnce({ storage, local, accountUid, newlyCreated
     if (accountUid && ledger.accountUid && ledger.accountUid !== accountUid) return status('needs-attention', { category: 'account-identity-conflict' });
     captureAccountSyncMutations(storage, local.state, startingGeneration);
     ledger = readAccountSyncLedger(storage, profileId);
-  } catch (error) { return status('needs-attention', { category: error.code || 'local-sync-ledger' }); }
+  } catch (error) { return status('needs-attention', { category: accountSyncIssueCode(error, 'local-sync-ledger') }); }
   if (!accountUid) return status('auth-unavailable', { pendingCount: ledger.pending.length });
   if (!isCurrent(startingGeneration)) return status('retry', { category: 'local-changed' });
   let remote;
   try { remote = await cloud.read(accountUid); }
-  catch (error) { return status(blockedCloudError(error) ? 'needs-attention' : 'offline', { pendingCount: ledger.pending.length, category: error.code || 'cloud-unavailable' }); }
+  catch (error) { return cloudReadFailure(error, ledger.pending.length); }
   if (!isCurrent(startingGeneration)) return status('retry', { category: 'local-changed' });
   if (remote.accountSchemaVersion != null && remote.accountSchemaVersion !== 1) return status('needs-attention', { category: 'cloud-schema-unsupported' });
   const classification = classifySyncBootstrap({ localState: local.state, cloudProfileId: remote.profileId, cloudEntities: remote.entities, accountVerified: true });
@@ -42,7 +56,10 @@ export async function syncAccountOnce({ storage, local, accountUid, newlyCreated
       await cloud.establish(accountUid, profileId);
       remote = await cloud.read(accountUid);
       if (remote.profileId !== profileId) return status('needs-attention', { category: 'different-lineage' });
-    } catch (error) { return status(blockedCloudError(error) ? 'needs-attention' : 'offline', { category: error.code || 'bootstrap-failed', pendingCount: ledger.pending.length }); }
+    } catch (error) {
+      const category = accountSyncIssueCode(error, 'bootstrap-failed');
+      return status(blockedCloudError(error) || category.startsWith('local-storage-') ? 'needs-attention' : 'offline', { category, pendingCount: ledger.pending.length });
+    }
   }
   if (!isCurrent(startingGeneration)) return status('retry', { category: 'local-changed' });
   // A cloud transaction may have committed immediately before a crash. The
@@ -51,35 +68,57 @@ export async function syncAccountOnce({ storage, local, accountUid, newlyCreated
   const completedPending = ledger.pending.filter(item => remote.entities.get(item.proposal.key)?.lastMutationId === item.mutationId);
   for (const item of completedPending) {
     const entity = remote.entities.get(item.proposal.key);
+    if (!acknowledgesMutation(entity, profileId, item.proposal, item.mutationId)) return status('needs-attention', { category: 'cloud-ack-mismatch', pendingCount: ledger.pending.length });
     acknowledged.set(item.proposal.key, { revision: entity.revision, digest: entity.digest });
   }
-  if (completedPending.length) ledger = updateAccountSyncLedger(storage, profileId, current => ({ ...current, acknowledged: Object.fromEntries(acknowledged), pending: current.pending.filter(item => !completedPending.some(done => done.mutationId === item.mutationId)) }));
   const localEntities = syncEntities(local.state);
   const plan = planSyncReconciliation({ localEntities, cloudEntities: remote.entities, acknowledged, explicitDeletes: new Set(ledger.deleteIntents) });
   const archived = new Set(plan.archived);
   const missingIntent = ledger.missingIntent.filter(key => !archived.has(key));
   if (plan.blocked.length || plan.conflicts.length || missingIntent.length) return status('needs-attention', { category: plan.blocked[0]?.reason || plan.conflicts[0]?.reason || 'delete-intent-missing', pendingCount: ledger.pending.length });
+  if (completedPending.length) {
+    const completed = new Set(completedPending.map(item => item.mutationId));
+    ledger = updateAccountSyncLedger(storage, profileId, current => ({
+      ...current,
+      acknowledged: Object.fromEntries(acknowledged),
+      pending: current.pending.filter(item => !completed.has(item.mutationId)),
+    }));
+  }
   if (archived.size) ledger = updateAccountSyncLedger(storage, profileId, current => ({
     ...current, missingIntent, pending: current.pending.filter(item => !archived.has(item.proposal.key)),
   }));
-  if (plan.discarded.length) ledger = updateAccountSyncLedger(storage, profileId, current => ({
-    ...current,
-    pending: current.pending.filter(item => !plan.discarded.some(done => done.key === item.proposal.key)),
-    deleteIntents: current.deleteIntents.filter(key => !plan.discarded.some(done => done.key === key)),
-  }));
+  if (plan.discarded.length) {
+    const discarded = new Set(plan.discarded.map(item => item.key));
+    const tombstones = new Set(plan.discarded.filter(item => item.revision > 0).map(item => item.key));
+    ledger = updateAccountSyncLedger(storage, profileId, current => ({
+      ...current,
+      pending: current.pending.filter(item => !discarded.has(item.proposal.key)),
+      // An absent document can still be created by an earlier first upload.
+      // Keep the user's delete intent until there is a tombstone or they add it back.
+      deleteIntents: current.deleteIntents.filter(key => !tombstones.has(key)),
+    }));
+  }
   if (plan.settled.length) {
+    const settled = new Set(plan.settled.map(item => item.key));
     for (const item of plan.settled) {
       const entity = remote.entities.get(item.key);
       acknowledged.set(item.key, { revision: item.revision, digest: entity?.digest ?? null });
     }
-    ledger = updateAccountSyncLedger(storage, profileId, current => ({ ...current, acknowledged: Object.fromEntries(acknowledged), pending: current.pending.filter(item => !plan.settled.some(done => done.key === item.proposal.key)) }));
+    ledger = updateAccountSyncLedger(storage, profileId, current => ({
+      ...current,
+      acknowledged: Object.fromEntries(acknowledged),
+      pending: current.pending.filter(item => !settled.has(item.proposal.key)),
+      deleteIntents: current.deleteIntents.filter(key => !settled.has(key)),
+    }));
   }
   if (plan.download.length) {
     try {
       await checkpoint();
       if (!isCurrent(startingGeneration)) return status('retry', { category: 'local-changed' });
       // Re-read the exact remote revisions just before applying local changes.
-      const fresh = await cloud.read(accountUid);
+      let fresh;
+      try { fresh = await cloud.read(accountUid); }
+      catch (error) { return cloudReadFailure(error, ledger.pending.length); }
       if (fresh.profileId !== profileId || plan.download.some(item => fresh.entities.get(item.key)?.revision !== item.entity.revision || fresh.entities.get(item.key)?.digest !== item.entity.digest)) return status('retry', { category: 'cloud-changed' });
       if (!isCurrent(startingGeneration)) return status('retry', { category: 'local-changed' });
       const merged = applySyncDownloads(local.state, plan.download);
@@ -91,7 +130,7 @@ export async function syncAccountOnce({ storage, local, accountUid, newlyCreated
         return { ...current, acknowledged: next, pending: current.pending.filter(item => !plan.download.some(done => done.key === item.proposal.key)) };
       });
       return status('retry', { category: 'remote-applied', pendingCount: ledger.pending.length });
-    } catch (error) { return status('needs-attention', { category: error.code || 'remote-merge-failed' }); }
+    } catch (error) { return status('needs-attention', { category: accountSyncIssueCode(error, 'remote-merge-failed') }); }
   }
   for (const item of plan.upload) {
     if (!isCurrent(startingGeneration)) return status('retry', { category: 'local-changed' });
@@ -99,18 +138,30 @@ export async function syncAccountOnce({ storage, local, accountUid, newlyCreated
     const mutationId = existing?.mutationId || syncMutationId({ profileId, deviceId: ledger.deviceId, generation: startingGeneration, proposal: item });
     try {
       ledger = updateAccountSyncLedger(storage, profileId, current => {
-        const without = current.pending.filter(pending => pending.proposal.key !== item.key);
+        // A previous attempt can still appear in the cloud while this write starts.
+        // Its receipt differentiates that late acknowledgement from a different edit.
+        const without = current.pending.filter(pending => pending.proposal.key !== item.key || (pending.attempted && pending.mutationId !== mutationId));
         return { ...current, pending: [...without, { generation: startingGeneration, mutationId, proposal: item, attempted: true }] };
       });
       const written = await cloud.write(accountUid, profileId, item, mutationId);
       // A response may arrive after sign-out or switching away and back. The
       // next current pass can acknowledge its mutation ID; this old one cannot.
       if (!isCurrent(startingGeneration)) return status('retry', { category: 'local-changed' });
-      if (written.profileId !== profileId || written.revision !== item.baseRevision + 1 || written.digest !== (item.entity?.digest || null)) throw Object.assign(new Error('Cloud acknowledgement mismatch.'), { code: 'cloud-ack-mismatch' });
-      ledger = updateAccountSyncLedger(storage, profileId, current => ({ ...current, acknowledged: { ...current.acknowledged, [item.key]: { revision: written.revision, digest: written.digest } }, pending: current.pending.filter(pending => pending.mutationId !== mutationId), deleteIntents: item.operation === 'delete' ? current.deleteIntents.filter(key => key !== item.key) : current.deleteIntents }));
-    } catch (error) { return status(blockedCloudError(error) || error.code === 'cloud-ack-mismatch' ? 'needs-attention' : 'offline', { category: error.code || 'cloud-write-failed', pendingCount: ledger.pending.length }); }
+      if (!acknowledgesMutation(written, profileId, item, mutationId)) throw Object.assign(new Error('Cloud acknowledgement mismatch.'), { code: 'cloud-ack-mismatch' });
+      ledger = updateAccountSyncLedger(storage, profileId, current => ({
+        ...current,
+        acknowledged: { ...current.acknowledged, [item.key]: { revision: written.revision, digest: written.digest } },
+        pending: current.pending.filter(pending => pending.proposal.key !== item.key || pending.proposal.baseRevision > item.baseRevision),
+        deleteIntents: current.deleteIntents.filter(key => key !== item.key),
+      }));
+    } catch (error) {
+      const category = accountSyncIssueCode(error, 'cloud-write-failed');
+      if (category === 'revision-conflict') return status('retry', { category: 'cloud-changed', pendingCount: ledger.pending.length });
+      return status(blockedCloudError(error) || category === 'cloud-ack-mismatch' || category.startsWith('local-storage-') ? 'needs-attention' : 'offline', { category, pendingCount: ledger.pending.length });
+    }
   }
   if (!isCurrent(startingGeneration)) return status('retry', { category: 'local-changed' });
+  if (ledger.pending.length) return status('needs-attention', { category: 'pending-cloud-confirmation', pendingCount: ledger.pending.length, lastSuccessAt: ledger.lastSuccessAt });
   ledger = updateAccountSyncLedger(storage, profileId, current => ({ ...current, lastSuccessAt: time(), failureCount: 0, retryAfter: null }));
-  return status(ledger.pending.length ? 'syncing' : 'synced', { pendingCount: ledger.pending.length, lastSuccessAt: ledger.lastSuccessAt });
+  return status('synced', { pendingCount: 0, lastSuccessAt: ledger.lastSuccessAt });
 }

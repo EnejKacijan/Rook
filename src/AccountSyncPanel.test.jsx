@@ -175,3 +175,21 @@ it('shows a private sync issue code with working retry and local backup actions'
   expect(details.textContent).toContain(new Date('2026-10-11T12:00:00Z').toLocaleString());
   expect(details.textContent).not.toContain('owner@example.test');
 });
+
+it('shows manual retry progress and keeps the outcome visible after the request finishes', async () => {
+  const sync = { state:'needs-attention', linked:true, category:'permission-denied', retrySync:vi.fn() };
+  const panel = syncState => <AccountSyncPanel Modal={Modal} sync={{...sync, ...syncState}}/>;
+  const status = () => document.querySelector('.account-sync-status').textContent;
+  render(panel({}));
+  await click(button('Retry sync'));
+  expect(sync.retrySync).toHaveBeenCalledOnce();
+  act(() => root.render(panel({retryAttempt:{state:'syncing'}})));
+  expect(button('Retrying…').disabled).toBe(true);
+  expect(status()).toBe('Checking your cloud backup…');
+  act(() => root.render(panel({retryAttempt:{state:'needs-attention',category:'permission-denied'}})));
+  expect(button('Retry sync').disabled).toBe(false);
+  expect(status()).toBe('Cloud storage refused access for this account.');
+  act(() => root.render(panel({state:'synced',pendingCount:0,retryAttempt:{state:'synced'}})));
+  expect(button('Retry sync')).toBeUndefined();
+  expect(status()).toBe('Sync complete.');
+});

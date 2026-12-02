@@ -106,7 +106,9 @@ it('N: existing domain sync converges creation/edit and explicit deletion across
   expect(applySyncDownloads({ ...completed, optionalSessions: [] }, [{ key, operation: 'upsert', entity: cloud.get(key) }]).optionalSessions).toEqual(completed.optionalSessions);
   const edited = editCompletedOptionalActivity(completed, target.id, { activity: 'SkiErg', format: 'intervals', intervals: target.intervals, intensity: 'Moderate', durationSeconds: 660 });
   captureAccountSyncMutations(localStorage, edited, 1);
-  const proposal = readAccountSyncLedger(localStorage, completed.profile.id).pending.find(p => p.proposal.key === key).proposal;
+  const receipt = readAccountSyncLedger(localStorage, completed.profile.id).pending.find(p => p.proposal.key === key).proposal;
+  const proposal = planSyncReconciliation({ localEntities: syncEntities(edited), cloudEntities: cloud, acknowledged }).upload.find(item => item.key === key);
+  expect(receipt).toEqual({ ...proposal, entity: { digest: proposal.entity.digest } });
   expect(applySyncDownloads(completed, [{ ...proposal, entity: { ...proposal.entity, revision: 2, syncSchemaVersion: ACCOUNT_SYNC_SCHEMA } }]).optionalSessions).toEqual(edited.optionalSessions);
   recordAccountSyncDeleteIntent(localStorage, completed.profile.id, 'optionalSessions', target.id);
   captureAccountSyncMutations(localStorage, deleteCompletedOptionalActivity(edited, target.id), 2);

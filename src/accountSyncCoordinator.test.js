@@ -89,6 +89,139 @@ describe('local-first account sync passes', () => {
     expect((await run(storage, local, cloud)).state).toBe('synced');
     expect(cloud.calls.write).toBe(count);
   });
+  it('clears a queued item that disappeared before any upload was attempted', async () => {
+    const storage = new MemoryStorage(), cloud = fakeCloud(), initial = state();
+    expect((await run(storage, initial, cloud)).state).toBe('synced');
+    const offline = { async read() { throw Object.assign(new Error('offline'), { code: 'unavailable' }); } };
+    const queued = { ...initial, planVersions: [{ id: 'expired-version' }] };
+    expect((await run(storage, queued, offline, { generation: 2 })).state).toBe('offline');
+    expect(readAccountSyncLedger(storage, 'profile-a').pending).toMatchObject([
+      { attempted: false, proposal: { key: 'planVersions:"expired-version"' } },
+    ]);
+    const writes = cloud.calls.write;
+    expect((await run(storage, initial, cloud, { generation: 3 })).state).toBe('synced');
+    expect(readAccountSyncLedger(storage, 'profile-a').pending).toEqual([]);
+    expect(cloud.calls.write).toBe(writes);
+  });
+  it('preserves an unconfirmed attempted mutation and the last genuine backup time', async () => {
+    const storage = new MemoryStorage(), cloud = fakeCloud(), initial = state();
+    const lastSuccessAt = '2026-01-01T10:00:00.000Z';
+    expect((await run(storage, initial, cloud)).state).toBe('synced');
+    const ledger = readAccountSyncLedger(storage, 'profile-a');
+    storage.setItem('rook-account-sync-ledger-v1', JSON.stringify({ ...ledger, lastSuccessAt }));
+    const offline = { ...cloud, async write() { throw Object.assign(new Error('offline'), { code: 'unavailable' }); } };
+    const queued = { ...initial, planVersions: [{ id: 'expired-version' }] };
+    expect((await run(storage, queued, offline, { generation: 2 })).state).toBe('offline');
+    const [attempted] = readAccountSyncLedger(storage, 'profile-a').pending;
+    expect(attempted).toMatchObject({ attempted: true, proposal: { key: 'planVersions:"expired-version"' } });
+    expect(await run(storage, initial, cloud, { generation: 3 })).toEqual({ state: 'needs-attention', category: 'pending-cloud-confirmation', pendingCount: 1, lastSuccessAt });
+    expect(readAccountSyncLedger(storage, 'profile-a')).toMatchObject({ lastSuccessAt, pending: [attempted] });
+  });
+  it('backs up a large change even when local storage cannot hold a duplicate upload payload', async () => {
+    const storage = new MemoryStorage(), cloud = fakeCloud(), initial = state();
+    expect((await run(storage, initial, cloud)).state).toBe('synced');
+    const setItem = storage.setItem.bind(storage);
+    storage.setItem = (key, value) => {
+      if (key === 'rook-account-sync-ledger-v1' && value.length > 3000) throw new DOMException('Full', 'QuotaExceededError');
+      setItem(key, value);
+    };
+    const changed = state('profile-a', [{ ...workout('w1'), notes: 'training notes '.repeat(400) }]);
+    const offline = { async read() { throw Object.assign(new Error('offline'), { code: 'unavailable' }); } };
+    expect((await run(storage, changed, offline, { generation: 2 })).state).toBe('offline');
+    const [queued] = readAccountSyncLedger(storage, 'profile-a').pending;
+    expect(queued.proposal.entity).toEqual({ digest: syncEntities(changed).get('workouts:"w1"').digest });
+    expect((await run(storage, changed, cloud, { generation: 2 })).state).toBe('synced');
+    expect(cloud.records.get('workouts:"w1"').value).toEqual(changed.workouts[0]);
+    expect(readAccountSyncLedger(storage, 'profile-a').pending).toHaveLength(0);
+  });
+  it('reuses an older outbox receipt when the server accepted a write before the connection dropped', async () => {
+    const storage = new MemoryStorage(), cloud = fakeCloud(), initial = state();
+    expect((await run(storage, initial, cloud)).state).toBe('synced');
+    const changed = state('profile-a', [workout('w1', 9)]);
+    const interrupted = { ...cloud, async write(...args) {
+      await cloud.write(...args);
+      throw Object.assign(new Error('Response lost'), { code: 'unknown' });
+    } };
+    expect(await run(storage, changed, interrupted, { generation: 2 })).toMatchObject({ category: 'cloud-write-failed' });
+    const ledger = readAccountSyncLedger(storage, 'profile-a');
+    const [queued] = ledger.pending;
+    expect(queued.attempted).toBe(true);
+    queued.proposal.entity = syncEntities(changed).get(queued.proposal.key);
+    storage.setItem('rook-account-sync-ledger-v1', JSON.stringify(ledger));
+    const writes = cloud.calls.write;
+    expect((await run(storage, changed, cloud, { generation: 2 })).state).toBe('synced');
+    expect(cloud.calls.write).toBe(writes);
+    expect(readAccountSyncLedger(storage, 'profile-a').pending).toHaveLength(0);
+  });
+  it.each([
+    [{ profileId: 'other-profile' }, 'cloud-ack-mismatch'],
+    [{ revision: 3 }, 'cloud-ack-mismatch'],
+    [{ digest: 'different-digest' }, 'cloud-ack-mismatch'],
+    [{ value: workout('w1', 123) }, 'invalid-cloud-record'],
+  ])('does not acknowledge an interrupted upload with a mismatched receipt %j', async (changes, category) => {
+    const storage = new MemoryStorage(), cloud = fakeCloud(), initial = state();
+    expect((await run(storage, initial, cloud)).state).toBe('synced');
+    const changed = state('profile-a', [workout('w1', 9)]), key = 'workouts:"w1"';
+    const interrupted = { ...cloud, async write(...args) {
+      await cloud.write(...args);
+      throw Object.assign(new Error('Response lost'), { code: 'unknown' });
+    } };
+    expect((await run(storage, changed, interrupted, { generation: 2 })).state).toBe('offline');
+    const before = readAccountSyncLedger(storage, 'profile-a');
+    cloud.records.set(key, { ...cloud.records.get(key), ...changes });
+    expect(await run(storage, changed, cloud, { generation: 2 })).toMatchObject({ state: 'needs-attention', category });
+    expect(readAccountSyncLedger(storage, 'profile-a')).toMatchObject({ acknowledged: before.acknowledged, pending: before.pending, lastSuccessAt: before.lastSuccessAt });
+  });
+  it('retries the latest edit after an earlier unconfirmed write arrives between reading and writing', async () => {
+    const storage = new MemoryStorage(), cloud = fakeCloud(), initial = state();
+    expect((await run(storage, initial, cloud)).state).toBe('synced');
+    const edited = state('profile-a', [workout('w1', 9)]);
+    const latest = state('profile-a', [workout('w1', 10)]);
+    let lateUpload;
+    const interrupted = { ...cloud, async write(...args) {
+      lateUpload = args;
+      throw Object.assign(new Error('Response lost'), { code: 'unknown' });
+    } };
+    expect((await run(storage, edited, interrupted, { generation: 2 })).state).toBe('offline');
+    const racing = { ...cloud, async write(...args) {
+      await cloud.write(...lateUpload);
+      return cloud.write(...args);
+    } };
+    expect(await run(storage, latest, racing, { generation: 3 })).toMatchObject({ state: 'retry', category: 'cloud-changed' });
+    const pending = readAccountSyncLedger(storage, 'profile-a').pending;
+    expect(pending).toHaveLength(2);
+    expect(pending[0]).toMatchObject({ attempted: true, mutationId: lateUpload[3] });
+    expect((await run(storage, latest, cloud, { generation: 3 })).state).toBe('synced');
+    const saved = cloud.records.get('workouts:"w1"');
+    expect(saved).toMatchObject({ value: latest.workouts[0], revision: 3 });
+    expect(saved.lastMutationId).not.toBe(pending[1].mutationId);
+    expect(readAccountSyncLedger(storage, 'profile-a').pending).toHaveLength(0);
+  });
+  it('still blocks a genuine conflicting edit discovered after a revision retry', async () => {
+    const storage = new MemoryStorage(), cloud = fakeCloud(), initial = state();
+    expect((await run(storage, initial, cloud)).state).toBe('synced');
+    const other = workout('w1', 9), latest = state('profile-a', [workout('w1', 10)]), key = 'workouts:"w1"';
+    const racing = { ...cloud, async write(...args) {
+      const entity = syncEntities(state('profile-a', [other])).get(key);
+      await cloud.write('auth-a', 'profile-a', { key, entity, operation: 'upsert', baseRevision: 1 }, 'another-device');
+      return cloud.write(...args);
+    } };
+    expect(await run(storage, latest, racing, { generation: 2 })).toMatchObject({ state: 'retry', category: 'cloud-changed' });
+    const writes = cloud.calls.write;
+    expect(await run(storage, latest, cloud, { generation: 2 })).toMatchObject({ state: 'needs-attention', category: 'concurrent-entity-change' });
+    expect(cloud.calls.write).toBe(writes);
+    expect(cloud.records.get(key).value).toEqual(other);
+    expect(latest.workouts[0].exercises[0].sets[0].reps).toBe(10);
+  });
+  it('distinguishes browser storage exhaustion from an unspecified remote read failure', async () => {
+    const storage = new MemoryStorage(), local = state(), cloud = fakeCloud();
+    const noSpace = new MemoryStorage();
+    noSpace.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };
+    expect(await run(noSpace, local, cloud)).toMatchObject({ state: 'needs-attention', category: 'local-storage-full' });
+    expect(cloud.calls).toEqual({ read: 0, establish: 0, write: 0 });
+    const failedRead = { async read() { throw Object.assign(new Error('unknown'), { code: 'unknown' }); } };
+    expect(await run(storage, local, failedRead)).toMatchObject({ state: 'offline', category: 'cloud-read-failed' });
+  });
   it('keeps the outbox retryable if connection drops during initial account creation', async () => {
     const storage = new MemoryStorage(), local = state(), cloud = fakeCloud();
     const interrupted = { ...cloud, establish: async () => { throw Object.assign(new Error('offline'), { code: 'unavailable' }); } };
@@ -146,6 +279,21 @@ describe('local-first account sync passes', () => {
     expect(checkpoint).toHaveBeenCalledOnce();
     expect(commitRemote).toHaveBeenCalledOnce();
   });
+  it.each([
+    ['cloud-read-timeout', 'offline'],
+    ['permission-denied', 'needs-attention'],
+  ])('reports %s during the merge re-read without touching local workouts', async (code, expectedState) => {
+    const storage = new MemoryStorage(), local = state('profile-a', [workout('local')]);
+    const remote = state('profile-a', [workout('local'), workout('remote')]);
+    const cloud = fakeCloud('profile-a', cloudRecords(remote)), read = cloud.read;
+    cloud.read = vi.fn().mockImplementationOnce(read).mockRejectedValueOnce(Object.assign(new Error(code), { code }));
+    const checkpoint = vi.fn(), commitRemote = vi.fn();
+    expect(await run(storage, local, cloud, { checkpoint, commitRemote })).toMatchObject({ state: expectedState, category: code });
+    expect(cloud.read).toHaveBeenCalledTimes(2);
+    expect(checkpoint).toHaveBeenCalledOnce();
+    expect(commitRemote).not.toHaveBeenCalled();
+    expect(local.workouts.map(item => item.id)).toEqual(['local']);
+  });
   it('requires an explicit tombstone intent for a deleted completed workout', async () => {
     const storage = new MemoryStorage(), original = state();
     const cloud = fakeCloud();
@@ -162,20 +310,35 @@ describe('local-first account sync passes', () => {
     expect(cloud.records.get('weightCheckins:"2026-09-28"')).toMatchObject({ revision: 1, deleted: false });
   });
   it('does not resurrect a deletion after an in-flight first upload lands late', async () => {
-    const storage = new MemoryStorage(), original = state(), cloud = fakeCloud();
-    const offlineWrite = { ...cloud, write: async () => { throw Object.assign(new Error('offline'), { code: 'unavailable' }); } };
-    expect((await run(storage, original, offlineWrite)).state).toBe('offline');
-    const removed = state('profile-a', []);
+    const storage = new MemoryStorage(), original = state(), cloud = fakeCloud(), removed = state('profile-a', []);
+    expect((await run(storage, removed, cloud)).state).toBe('synced');
+    let lateUpload;
+    const offlineWrite = { ...cloud, async write(...args) {
+      lateUpload = args;
+      throw Object.assign(new Error('offline'), { code: 'unavailable' });
+    } };
+    expect((await run(storage, original, offlineWrite, { generation: 2 })).state).toBe('offline');
     recordAccountSyncDeleteIntent(storage, 'profile-a', 'workouts', 'w1');
-    const first = await run(storage, removed, cloud, { generation: 2 });
+    const first = await run(storage, removed, cloud, { generation: 3 });
     expect(first.state).toBe('synced');
     expect(cloud.records.has('workouts:"w1"')).toBe(false);
+    expect(readAccountSyncLedger(storage, 'profile-a').deleteIntents).toEqual(['workouts:"w1"']);
     // The server may have accepted the first transaction before its response
     // was lost. A later read must tombstone that exact record, not download it.
-    cloud.records.set('workouts:"w1"', cloudRecords(original).get('workouts:"w1"'));
-    recordAccountSyncDeleteIntent(storage, 'profile-a', 'workouts', 'w1');
+    await cloud.write(...lateUpload);
     expect((await run(storage, removed, cloud, { generation: 3 })).state).toBe('synced');
     expect(cloud.records.get('workouts:"w1"').deleted).toBe(true);
+    expect(readAccountSyncLedger(storage, 'profile-a').deleteIntents).toEqual([]);
+  });
+  it('clears a retained delete intent when the same local item is explicitly added back', async () => {
+    const storage = new MemoryStorage(), cloud = fakeCloud(), removed = state('profile-a', []);
+    expect((await run(storage, removed, cloud)).state).toBe('synced');
+    recordAccountSyncDeleteIntent(storage, 'profile-a', 'workouts', 'w1');
+    expect((await run(storage, removed, cloud, { generation: 2 })).state).toBe('synced');
+    expect(readAccountSyncLedger(storage, 'profile-a').deleteIntents).toEqual(['workouts:"w1"']);
+    expect((await run(storage, state(), cloud, { generation: 3 })).state).toBe('synced');
+    expect(readAccountSyncLedger(storage, 'profile-a').deleteIntents).toEqual([]);
+    expect(cloud.records.get('workouts:"w1"').deleted).toBe(false);
   });
   it('keeps same-session and separate-active conflicts instead of overwriting', async () => {
     const original = state();original.activeWorkout = workout('active-a');

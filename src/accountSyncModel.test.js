@@ -164,10 +164,11 @@ describe('account sync reconciliation safety', () => {
     const local = records(state('profile-a', [workout('w')])), cloud = cloudOf(local);
     cloud.get('workouts:"w"').syncSchemaVersion = 2;
     expect(proposal(local, cloud).blocked).toContainEqual({ key: 'workouts:"w"', reason: 'newer-cloud-schema' });
-    const mutation = { key: 'workouts:"w"', operation: 'upsert', entity: local.get('workouts:"w"') };
+    const mutation = { key: 'workouts:"w"', operation: 'upsert', entity: local.get('workouts:"w"'), baseRevision: 1 };
     const input = { profileId: 'profile-a', deviceId: 'device-a', generation: 12, proposal: mutation };
     expect(syncMutationId(input)).toBe(syncMutationId(input));
     expect(syncMutationId({ ...input, generation: 13 })).not.toBe(syncMutationId(input));
+    expect(syncMutationId({ ...input, proposal: { ...mutation, baseRevision: 2 } })).not.toBe(syncMutationId(input));
   });
   it('blocks a cloud payload whose advertised digest is false', () => {
     const local = records(state('profile-a', [workout('w')])), cloud = cloudOf(local);

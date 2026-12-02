@@ -11,6 +11,7 @@ import {saveWorkoutTemplate,templateDraft} from './savedWorkouts.js';
 import {applyFlexibleWeek,missedFlexibleSessions,proposeFlexibleWeek} from './flexibleWeek.js';
 import {createCustomExercise} from './customExercises.js';
 import {useAccountSync} from './useAccountSync.js';
+import {ACCOUNT_CLOUD_READ_TIMEOUT_MS} from './accountSyncTiming.js';
 import {authenticateEmailAccount} from './emailAccountAuth.js';
 
 const firebase=vi.hoisted(()=>({client:null,cloud:null,link:vi.fn()}));
@@ -339,8 +340,91 @@ it('retains the last acknowledged sync for the signed-in account and retries imm
   await waitForState(()=>current,'offline');
   expect(current.lastSuccessAt).toBe(lastSuccessAt);
   firebase.cloud.setOnline();
-  await act(async()=>current.retrySync());
+  act(()=>current.retrySync());
+  expect(current.retryAttempt?.state).toBe('syncing');
   await waitForState(()=>current,'synced');
+  expect(current.retryAttempt?.state).toBe('synced');
   expect(current.pendingCount).toBe(0);
   expect(current.lastSuccessAt).not.toBe(lastSuccessAt);
+});
+
+it('retries a rejected cloud read once and preserves the local workout data',async()=>{
+  const uid='same-account', state=hydrateStoredState(createReturningUserFixture(1));
+  expect(saveState(state,{storage:localStorage,reason:'sync-denied-fixture'})).toBe(true);
+  ensureAccountSyncLedger(localStorage,state.profile.id,{accountUid:uid});
+  const read=vi.fn(async()=>{throw Object.assign(new Error('Permission denied'),{code:'permission-denied'});});
+  firebase.client={auth:{currentUser:{uid,isAnonymous:false,providerData:[{providerId:'password'}]},authStateReady:async()=>{}},
+    authApi:{onAuthStateChanged:()=>()=>{}}};
+  firebase.cloud={...cloud(),read};
+  let current;
+  const update=vi.fn(), Harness=()=>{current=useAccountSync({state,update,persistenceFailed:false});return null;};
+  host=document.createElement('div');document.body.append(host);root=createRoot(host);
+  await act(async()=>root.render(<Harness/>));
+  await waitForState(()=>current,'needs-attention');
+  expect(current.category).toBe('permission-denied');
+  const initialReads=read.mock.calls.length, raw=localStorage.getItem(PRIMARY_KEY);
+  act(()=>{current.retrySync();current.retrySync();});
+  expect(current.retryAttempt?.state).toBe('syncing');
+  await waitForState(()=>current.retryAttempt,'needs-attention');
+  expect(current.retryAttempt.category).toBe('permission-denied');
+  expect(read).toHaveBeenCalledTimes(initialReads+1);
+  expect(firebase.cloud.writes).toEqual([]);
+  expect(localStorage.getItem(PRIMARY_KEY)).toBe(raw);
+});
+
+it('syncs a valid older local snapshot when its hydrated contents match the open profile',async()=>{
+  const uid='same-account', state=hydrateStoredState(createReturningUserFixture(1));
+  expect(saveState(state,{storage:localStorage,reason:'sync-local-format-fixture'})).toBe(true);
+  ensureAccountSyncLedger(localStorage,state.profile.id,{accountUid:uid});
+  const formatted=JSON.stringify(JSON.parse(localStorage.getItem(PRIMARY_KEY)),null,2);
+  expect(formatted).not.toBe(serializeState(state));
+  localStorage.setItem(PRIMARY_KEY,formatted);
+  firebase.client={auth:{currentUser:{uid,isAnonymous:false,providerData:[{providerId:'password'}]},authStateReady:async()=>{}},
+    authApi:{onAuthStateChanged:()=>()=>{}}};
+  firebase.cloud=cloud();
+  firebase.cloud.setOnline();
+  let current;
+  const update=vi.fn(), Harness=()=>{current=useAccountSync({state,update,persistenceFailed:false});return null;};
+  host=document.createElement('div');document.body.append(host);root=createRoot(host);
+  await act(async()=>root.render(<Harness/>));
+  await waitForState(()=>current,'synced');
+  expect(firebase.cloud.writes.length).toBeGreaterThan(0);
+  expect(localStorage.getItem(PRIMARY_KEY)).toBe(formatted);
+});
+
+it('times out a stalled cloud read and completes a fresh manual retry when the connection returns',async()=>{
+  const uid='same-account', state=hydrateStoredState(createReturningUserFixture(1));
+  expect(saveState(state,{storage:localStorage,reason:'sync-stalled-read-fixture'})).toBe(true);
+  ensureAccountSyncLedger(localStorage,state.profile.id,{accountUid:uid});
+  const transport=cloud();
+  const read=vi.fn(transport.read);
+  firebase.client={auth:{currentUser:{uid,isAnonymous:false,providerData:[{providerId:'password'}]},authStateReady:async()=>{}},
+    authApi:{onAuthStateChanged:()=>()=>{}}};
+  firebase.cloud={...transport,read};
+  let current;
+  const update=vi.fn(), Harness=()=>{current=useAccountSync({state,update,persistenceFailed:false});return null;};
+  host=document.createElement('div');document.body.append(host);root=createRoot(host);
+  await act(async()=>root.render(<Harness/>));
+  await waitForState(()=>current,'offline');
+  vi.useFakeTimers();
+  let releaseRead;
+  read.mockImplementationOnce(()=>new Promise(resolve=>{releaseRead=resolve;}));
+  act(()=>current.retrySync());
+  await act(async()=>vi.advanceTimersByTimeAsync(8000));
+  expect(current.retryAttempt).toEqual({state:'syncing',slow:true});
+  const raw=localStorage.getItem(PRIMARY_KEY);
+  await act(async()=>vi.advanceTimersByTimeAsync(ACCOUNT_CLOUD_READ_TIMEOUT_MS-7999));
+  expect(current.retryAttempt).toEqual({state:'offline',category:'cloud-read-timeout'});
+  expect(firebase.cloud.writes).toEqual([]);
+  expect(localStorage.getItem(PRIMARY_KEY)).toBe(raw);
+  transport.setOnline();
+  act(()=>current.retrySync());
+  await act(async()=>vi.advanceTimersByTimeAsync(1));
+  expect(current.retryAttempt?.state).toBe('synced');
+  expect(current.pendingCount).toBe(0);
+  const writes=[...firebase.cloud.writes];
+  await act(async()=>releaseRead({profileId:null,accountSchemaVersion:null,entities:new Map()}));
+  expect(firebase.cloud.writes).toEqual(writes);
+  expect(current.state).toBe('synced');
+  expect(localStorage.getItem(PRIMARY_KEY)).toBe(raw);
 });

@@ -64,7 +64,9 @@ it('O: existing sync upsert retains ID; explicit deletion produces a tombstone a
   updateAccountSyncLedger(localStorage, state.profile.id, ledger => ({ ...ledger, acknowledged: Object.fromEntries(acknowledged) }));
   const edited = editCompletedOptionalActivity(state, target.id, { activity: 'Cycling', durationSeconds: 180, intensity: 'Moderate' });
   captureAccountSyncMutations(localStorage, edited, 1);
-  const edit = readAccountSyncLedger(localStorage, state.profile.id).pending.find(p => p.proposal.key === key).proposal;
+  const receipt = readAccountSyncLedger(localStorage, state.profile.id).pending.find(p => p.proposal.key === key).proposal;
+  const edit = planSyncReconciliation({ localEntities: syncEntities(edited), cloudEntities: cloud, acknowledged }).upload.find(item => item.key === key);
+  expect(receipt).toEqual({ ...edit, entity: { digest: edit.entity.digest } });
   expect(edit.operation).toBe('upsert'); expect(edit.entity.value.id).toBe(target.id);
   expect(applySyncDownloads(state, [{ ...edit, entity: { ...edit.entity, revision: 2, syncSchemaVersion: ACCOUNT_SYNC_SCHEMA } }]).optionalSessions).toEqual(edited.optionalSessions);
   const deleted = deleteCompletedOptionalActivity(state, target.id);

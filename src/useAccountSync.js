@@ -3,7 +3,7 @@ import { hydrateStoredState, saveState, serializeState } from './domain.js';
 import { checkpointCurrentLocalState, isLocalSyncSnapshotCurrent, readLocalSyncSnapshot, subscribeLocalStateSaved } from './localStateStorage.js';
 import { createFirebaseSyncAdapter, firebaseConfigurationStatus, firebaseConfigured, getFirebaseSyncClient, linkGoogleAnonymousAccount, linkProviderAnonymousAccount, resolveFirebaseIdentity } from './firebaseSyncClient.js';
 import { availableAccountProviders, accountProviderName } from './accountProviders.js';
-import { syncAccountOnce } from './accountSyncCoordinator.js';
+import { accountSyncIssueCode, syncAccountOnce } from './accountSyncCoordinator.js';
 import { ensureAccountSyncLedger, readAccountSyncLedger, updateAccountSyncLedger } from './accountSyncOutbox.js';
 import { newSeparateProfileSlot, readProfileSlot,
   separateProfileSlot, switchProfileSlot } from './accountProfileSlots.js';
@@ -12,12 +12,22 @@ import { openProtectedAccount, protectedProfileAccess } from './accountProfileAc
 import { clearFirstRunAccountClaim, readFirstRunAccountClaim } from './firstRunAccountClaim.js';
 import { signInFirstRunAccount } from './firstRunAccountSignIn.js';
 import { ACCOUNT_SYNC_SCHEMA } from './accountSyncModel.js';
+import { readAccountCloudWithDeadline } from './accountSyncTiming.js';
 import {authenticateEmailAccount,linkEmailAnonymousAccount,resetEmailAccountPassword,canAddGoogleAccountPassword,addGoogleAccountPassword,confirmGooglePasswordAccount,getEmailPasswordRequirements} from './emailAccountAuth.js';
 
 export const ACCOUNT_SIGNED_OUT_KEY = 'rook-account-signed-out-v1';
 const INITIAL_DEBOUNCE_MS = 15000;
 const MAX_RETRY_MS = 5 * 60 * 1000;
+const SLOW_SYNC_FEEDBACK_MS = 8000;
 const retryDelay = failures => Math.min(MAX_RETRY_MS, 2000 * 2 ** Math.min(failures, 7)) * (.8 + Math.random() * .4);
+const syncInProgress = state => ['connecting', 'syncing', 'retry'].includes(state);
+const matchesSavedSyncState = (snapshot, state) => {
+  if (snapshot.state.profile.id !== state.profile.id) return false;
+  const serialized = serializeState(state);
+  // An older but valid saved state can hydrate to the same current profile
+  // even when its bytes differ. Writes still require the original generation.
+  return serialized === snapshot.raw || serialized === serializeState(snapshot.state);
+};
 const safelyConfigured = () => { try { return firebaseConfigured(); } catch { return false; } };
 const hasSavedParent = slot => Boolean(slot?.parentProfileId && (slot.kind === 'separate'
   || (slot.kind === 'account' && slot.creation === 'verified-empty-account')));
@@ -28,9 +38,11 @@ export function useAccountSync({ state, update, persistenceFailed }) {
     return { state: configuration === 'ready' ? 'connecting' : configuration === 'project-mismatch' ? 'needs-attention' : 'not-configured',
       category: configuration, locked: globalThis.localStorage?.getItem(ACCOUNT_SIGNED_OUT_KEY) === 'true' };
   });
-  const latest = useRef({ state, persistenceFailed });
+  const latest = useRef({ state, persistenceFailed, update });
   const scheduleRef = useRef(null);
-  latest.current = { state, persistenceFailed };
+  const requestSyncRef = useRef(null);
+  const [retryAttempt, setRetryAttempt] = useState(null);
+  latest.current = { state, persistenceFailed, update };
   const clientRef = useRef(null);
   const accountActions = useRef({ epoch: 0, busy: false });
   useEffect(() => () => { accountActions.current.epoch++; accountActions.current.busy = false; }, []);
@@ -182,16 +194,24 @@ export function useAccountSync({ state, update, persistenceFailed }) {
   }, []);
   useEffect(() => {
     if (!safelyConfigured()) return;
+    setRetryAttempt(null);
     const canSync = state.profile.onboardingComplete;
     const storage = globalThis.localStorage;
-    let closed = false, running = false, rerun = false, timer = null, failures = 0, authUnsubscribe = null;
-    let adapter = null, uid = null, newlyCreatedAnonymous = false, identityPromise = null;
+    let closed = false, running = false, rerun = false, timer = null, failures = 0, authUnsubscribe = null, retryPending = false;
+    let adapter = null, uid = null, newlyCreatedAnonymous = false, identityPromise = null, retryFeedbackTimer = null;
+    const finishRetry = result => {
+      if (closed || !retryPending || syncInProgress(result.state)) return;
+      retryPending = false;
+      clearTimeout(retryFeedbackTimer);
+      setRetryAttempt({ state: result.state, category: result.category });
+    };
     const show = result => {
       if (closed) return;
+      finishRetry(result);
       const user = clientRef.current?.auth.currentUser;
       const profileId = latest.current.state.profile.id;
       let lastSuccessAt = result.lastSuccessAt;
-      if (!lastSuccessAt && user?.uid && ['offline', 'needs-attention', 'auth-unavailable'].includes(result.state)) {
+      if (!lastSuccessAt && user?.uid) {
         try {
           const ledger = readAccountSyncLedger(storage, profileId);
           if (ledger?.accountUid === user.uid) lastSuccessAt = ledger.lastSuccessAt;
@@ -205,6 +225,15 @@ export function useAccountSync({ state, update, persistenceFailed }) {
       timer = setTimeout(run, delay);
     };
     scheduleRef.current = schedule;
+    requestSyncRef.current = () => {
+      if (closed || retryPending) return;
+      retryPending = true;
+      setRetryAttempt({ state: 'syncing' });
+      retryFeedbackTimer = setTimeout(() => {
+        if (!closed && retryPending) setRetryAttempt({ state: 'syncing', slow: true });
+      }, SLOW_SYNC_FEEDBACK_MS);
+      schedule(0);
+    };
     const ensureIdentity = () => {
       if (!canSync || !adapter || uid || accountActions.current.busy || storage.getItem(ACCOUNT_SIGNED_OUT_KEY) === 'true'
         || storage.getItem(PROFILE_SWITCHING_KEY) === 'true') return Promise.resolve();
@@ -224,22 +253,33 @@ export function useAccountSync({ state, update, persistenceFailed }) {
       return identityPromise;
     };
     const run = async () => {
-      if (closed || !canSync || accountActions.current.busy || storage.getItem(PROFILE_SWITCHING_KEY) === 'true') return;
+      if (closed || !canSync) return;
       if (running) { rerun = true; return; }
       running = true;
       const epoch = accountActions.current.epoch;
       try {
-        if (globalThis.localStorage.getItem(ACCOUNT_SIGNED_OUT_KEY) === 'true') { show({ state: 'signed-out' }); return; }
+        if (accountActions.current.busy || storage.getItem(PROFILE_SWITCHING_KEY) === 'true') {
+          finishRetry({ state: 'needs-attention', category: 'account-action-in-progress' });
+          return;
+        }
+        if (storage.getItem(ACCOUNT_SIGNED_OUT_KEY) === 'true') { show({ state: 'signed-out' }); return; }
         if (latest.current.persistenceFailed) { show({ state: 'needs-attention', category: 'local-save-failed' }); return; }
         let snapshot;
         try { snapshot = readLocalSyncSnapshot(storage, hydrateStoredState); }
         catch { show({ state: 'needs-attention', category: 'local-read-failed' }); return; }
-        if (snapshot.state.profile.id !== latest.current.state.profile.id || serializeState(latest.current.state) !== snapshot.raw) { schedule(1000); return; }
+        if (!matchesSavedSyncState(snapshot, latest.current.state)) {
+          finishRetry({ state: 'needs-attention', category: 'local-save-pending' });
+          schedule(1000);
+          return;
+        }
         try { await ensureIdentity(); }
         catch (error) {
-          if (closed || epoch !== accountActions.current.epoch) return;
+          if (closed || epoch !== accountActions.current.epoch) {
+            finishRetry({ state: 'auth-unavailable', category: 'account-changed' });
+            return;
+          }
           failures++;
-          show({ state: error?.code === 'auth/network-request-failed' ? 'offline' : 'needs-attention', category: error?.code || 'auth-unavailable' });
+          show({ state: error?.code === 'auth/network-request-failed' ? 'offline' : 'needs-attention', category: accountSyncIssueCode(error, 'auth-unavailable') });
           schedule(retryDelay(failures));
           return;
         }
@@ -254,7 +294,11 @@ export function useAccountSync({ state, update, persistenceFailed }) {
             show({ state: 'needs-attention', category: 'account-identity-conflict' }); return;
           }
           const claimRemote = await adapter.read(expectedUid);
-          if (!sameAccount() || !isLocalSyncSnapshotCurrent(snapshot, storage)) return;
+          if (!sameAccount()) {
+            finishRetry({ state: 'auth-unavailable', category: 'account-changed' });
+            return;
+          }
+          if (!isLocalSyncSnapshotCurrent(snapshot, storage)) { schedule(1000); return; }
           if (!(claimRemote?.entities instanceof Map) ||
               (claimRemote.profileId !== null && claimRemote.profileId !== claim.profileId) ||
               (claimRemote.profileId === null && (claimRemote.accountSchemaVersion !== null || claimRemote.entities.size)) ||
@@ -271,13 +315,16 @@ export function useAccountSync({ state, update, persistenceFailed }) {
           isCurrent: () => sameAccount() && isLocalSyncSnapshotCurrent(snapshot, storage),
           isAccountCurrent: sameAccount,
           commitRemote: async merged => {
-            if (!sameAccount() || !isLocalSyncSnapshotCurrent(snapshot, storage) || serializeState(latest.current.state) !== snapshot.raw) return false;
+            if (!sameAccount() || !isLocalSyncSnapshotCurrent(snapshot, storage) || !matchesSavedSyncState(snapshot, latest.current.state)) return false;
             if (!saveState(merged, { reason: 'cloud-reconcile', expectedGeneration: snapshot.generation })) return false;
-            update(() => merged, { persistedState: merged, planVersion: false });
+            latest.current.update(() => merged, { persistedState: merged, planVersion: false });
             return true;
           },
         });
-        if (!sameAccount()) return;
+        if (!sameAccount()) {
+          finishRetry({ state: 'auth-unavailable', category: 'account-changed' });
+          return;
+        }
         show(result);
         if (['offline', 'auth-unavailable'].includes(result.state)) {
           failures++;
@@ -286,13 +333,13 @@ export function useAccountSync({ state, update, persistenceFailed }) {
         } else if (result.state === 'retry' || result.state === 'syncing') {
           failures = 0; schedule(result.category === 'remote-applied' ? 1000 : 2000);
         } else if (result.state === 'synced') failures = 0;
-      } catch { show({ state: 'needs-attention', category: 'sync-unexpected' }); }
+      } catch (error) { show({ state: 'needs-attention', category: accountSyncIssueCode(error, 'sync-unexpected') }); }
       finally { running = false; if (rerun) { rerun = false; schedule(1000); } }
     };
     const saved = subscribeLocalStateSaved(event => {
       if (event.profileId === latest.current.state.profile.id) {
         show({ state: 'syncing' });
-        schedule();
+        schedule(retryPending ? 0 : INITIAL_DEBOUNCE_MS);
       }
     });
     const foreground = () => { if (document.visibilityState === 'visible') schedule(0); };
@@ -305,7 +352,8 @@ export function useAccountSync({ state, update, persistenceFailed }) {
         const client = await getFirebaseSyncClient();
         if (!client || closed) return;
         clientRef.current = client;
-        adapter = createFirebaseSyncAdapter(client);
+        const cloud = createFirebaseSyncAdapter(client);
+        adapter = { ...cloud, read: uid => readAccountCloudWithDeadline(() => cloud.read(uid)) };
         authUnsubscribe = client.authApi.onAuthStateChanged(client.auth, user => {
           if (closed || accountActions.current.busy || user?.uid !== client.auth.currentUser?.uid
             || storage.getItem(PROFILE_SWITCHING_KEY) === 'true') return;
@@ -313,6 +361,7 @@ export function useAccountSync({ state, update, persistenceFailed }) {
           const bound = (() => { try { return readAccountSyncLedger(storage, latest.current.state.profile.id)?.accountUid; } catch { return null; } })();
           if (bound && user?.uid && bound !== user.uid) {
             try { storage.setItem(ACCOUNT_SIGNED_OUT_KEY, 'true'); } catch { /* Keep this mount locked even if storage is unavailable. */ }
+            finishRetry({ state: 'needs-attention', category: 'account-identity-conflict' });
             setSync(current => ({ ...current, state: 'needs-attention', category: 'account-identity-conflict', locked: true }));
           }
           else if (canSync && user?.uid && storage.getItem(ACCOUNT_SIGNED_OUT_KEY) !== 'true') schedule(0);
@@ -320,7 +369,7 @@ export function useAccountSync({ state, update, persistenceFailed }) {
         });
         if (canSync) {
           try { await ensureIdentity(); }
-          catch (error) { show({ state: error?.code === 'auth/network-request-failed' ? 'offline' : 'needs-attention', category: error?.code || 'auth-unavailable' }); }
+          catch (error) { show({ state: error?.code === 'auth/network-request-failed' ? 'offline' : 'needs-attention', category: accountSyncIssueCode(error, 'auth-unavailable') }); }
           if (!closed) schedule(0);
         } else {
           const claim = readFirstRunAccountClaim(storage);
@@ -331,14 +380,15 @@ export function useAccountSync({ state, update, persistenceFailed }) {
     })();
     schedule(0);
     return () => {
-      closed = true; clearTimeout(timer); saved(); authUnsubscribe?.();
+      closed = true; clearTimeout(timer); clearTimeout(retryFeedbackTimer); saved(); authUnsubscribe?.();
       clientRef.current = null;
       scheduleRef.current = null;
+      requestSyncRef.current = null;
       window.removeEventListener('online', online);
       window.removeEventListener('focus', online);
       document.removeEventListener('visibilitychange', foreground);
     };
-  }, [state.profile.onboardingComplete, state.profile.id, update]);
+  }, [state.profile.onboardingComplete, state.profile.id]);
   const separate = hasSavedParent(activeProfileSlot());
   let canSecure = false;
   try {
@@ -357,14 +407,8 @@ export function useAccountSync({ state, update, persistenceFailed }) {
     !persistenceFailed && !sync.locked && canAddGoogleAccountPassword(accountUser) &&
     readAccountSyncLedger(globalThis.localStorage,state.profile.id)?.accountUid===accountUser.uid &&
     globalThis.localStorage.getItem(ACCOUNT_SIGNED_OUT_KEY)!=='true' && globalThis.localStorage.getItem(PROFILE_SWITCHING_KEY)!=='true');}catch{/* Fail closed. */}
-  const retrySync = sync.linked && !sync.locked && state.profile.onboardingComplete && scheduleRef.current
-    ? () => {
-        if (accountActions.current.busy || !scheduleRef.current) return;
-        setSync(current => ({ ...current, state: 'syncing' }));
-        scheduleRef.current(0);
-      }
-    : undefined;
-  return { ...sync, retrySync, providerName: hasGoogle&&hasPassword?'Google & Email':accountProviderName(linkedProvider), hasPassword, canAddPassword, addPassword, confirmPasswordAccount,
+  const retrySync = sync.linked && !sync.locked && state.profile.onboardingComplete ? requestSyncRef.current : undefined;
+  return { ...sync, retryAttempt, retrySync, providerName: hasGoogle&&hasPassword?'Google & Email':accountProviderName(linkedProvider), hasPassword, canAddPassword, addPassword, confirmPasswordAccount,
     emailVerified:accountUser?.emailVerified===true, providers: availableAccountProviders(),
     accountCreatedAt:sync.linked && !accountUser?.isAnonymous ? accountUser?.metadata?.creationTime || null : null,
     enabled: safelyConfigured(), separate, canSecure, secureWithGoogle, secureWithProvider, signOutAccount, signInToThisDevice, signInWithAnotherAccount,

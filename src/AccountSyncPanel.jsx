@@ -41,7 +41,26 @@ function AccountConfirmation({ Modal, title, description, cancelLabel, confirmLa
 }
 
 const syncNeedsReview = sync => ['offline', 'auth-unavailable', 'needs-attention'].includes(sync?.state);
-const syncIssueCode = category => typeof category === 'string' && /^(?:auth\/)?[a-z][a-z-]{1,63}$/.test(category) ? category : 'unknown';
+const syncIssueCode = (category, fallback) => typeof category === 'string' && category !== 'unknown' && /^(?:auth\/)?[a-z][a-z-]{1,63}$/.test(category) ? category : fallback;
+
+function syncRetryMessage(attempt) {
+  if (!attempt) return null;
+  if (attempt.state === 'synced') return 'Sync complete.';
+  if (attempt.state === 'syncing') return attempt.slow ? 'Still checking your cloud backup…' : 'Checking your cloud backup…';
+  if (attempt.category === 'local-storage-full') return 'This device is out of space for sync. Free up some space, then try again.';
+  if (attempt.category === 'local-storage-unavailable') return 'Sync couldn’t access storage on this device.';
+  if (attempt.category === 'cloud-read-timeout') return 'Cloud storage took too long to respond. Try again.';
+  if (attempt.category === 'cloud-write-failed') return 'Cloud storage didn’t confirm the backup. Try again.';
+  if (attempt.category === 'pending-cloud-confirmation') return 'Cloud storage hasn’t confirmed an earlier change yet. Try again in a moment.';
+  if (attempt.state === 'offline') return 'Couldn’t reach cloud storage. Try again when you’re online.';
+  if (attempt.category === 'permission-denied') return 'Cloud storage refused access for this account.';
+  if (attempt.category === 'account-action-in-progress') return 'Finish the current account action and try again.';
+  if (attempt.category === 'local-save-pending') return 'Waiting for the changes on this device to save.';
+  if (attempt.category === 'local-read-failed') return 'Sync couldn’t read the data saved on this device.';
+  if (attempt.category === 'local-save-failed') return 'Sync couldn’t save changes on this device.';
+  if (attempt.state === 'waiting-for-training') return 'Ready to sync when you start training.';
+  return 'Sync couldn’t finish. See Sync information for the issue code.';
+}
 
 function AccountSyncInformation({sync}) {
   const current = sync?.state === 'synced' && sync.pendingCount === 0;
@@ -49,7 +68,7 @@ function AccountSyncInformation({sync}) {
   return <>
     <p>{sync?.linked ? `${sync.providerName || 'Google'} account connected.${current ? ' Your ROOK training data is backed up.' : ''}` : 'Your training is saved on this device.'}</p>
     <p className="account-info-last-sync">Last successful sync: {lastSync && Number.isFinite(lastSync.getTime()) ? lastSync.toLocaleString() : 'No sync time recorded on this device'}</p>
-    {syncNeedsReview(sync) && <p>Sync issue code: <code>{syncIssueCode(sync.category || sync.state)}</code></p>}
+    {syncNeedsReview(sync) && <p>Sync issue code: <code>{syncIssueCode(sync.category, sync.state)}</code></p>}
     <p>Workout photos stay on this device; cloud sync does not include them.</p>
   </>;
 }
@@ -93,24 +112,29 @@ export function AccountSyncPanel({ sync, displayName, Modal, backgroundRef, onBa
           : failure?.message || 'Account action could not be completed. Your local data is unchanged.');
     } finally { pending.current = false; setBusy(false); }
   };
+  const retrying = sync?.retryAttempt?.state === 'syncing';
+  const retryResult = sync?.state === 'synced' && sync.pendingCount === 0 && !retrying
+    ? (sync.retryAttempt?.state === 'synced' ? sync.retryAttempt : null)
+    : sync?.retryAttempt;
+  const retryMessage = syncRetryMessage(retryResult);
   return <section ref={panelRef} className="account-sync-panel" aria-label="Account and sync" aria-busy={busy}>
     <div className="account-sync-summary">
     {typeof displayName === 'string' && displayName.trim() && <p className="account-sync-name">{displayName.trim()}</p>}
     <p className="account-sync-identity">{sync?.linked && sync?.email ? sync.email : sync?.state === 'synced' && sync.pendingCount === 0 ? 'Cloud copy for this device' : 'Your ROOK training data'}</p>
     <div className="account-sync-status-line">
-      <p className="account-sync-status" role="status">{accountSyncStatus(sync)}</p>
+      <p className="account-sync-status" role="status">{retryMessage || accountSyncStatus(sync)}</p>
       <ProfileInformation label="Sync information" title="Sync information" closeLabel="Close sync information"
         triggerClassName="account-sync-info-trigger" sheetClassName="account-sync-information" Modal={Modal} backgroundRef={backgroundRef || panelRef}>
         <AccountSyncInformation sync={sync}/>
       </ProfileInformation>
     </div>
     {sync?.state === 'not-configured' && <small>{sync.category === 'rollout-off' ? 'Cloud backup is not enabled in this build. Keep a ROOK backup file.' : 'Keep a ROOK backup file until cloud setup is complete.'}</small>}
-    {sync?.state === 'needs-attention' && <small>Your saved data on this device is unchanged. Keep a ROOK backup file while this is reviewed.</small>}
+    {!retrying && sync?.state === 'needs-attention' && <small>Your saved data on this device is unchanged. Keep a ROOK backup file while this is reviewed.</small>}
     {sync?.linked && !(sync?.state === 'synced' && sync.pendingCount === 0) && <small>Cloud backup still needs to finish; your data stays on this device.</small>}
     {!sync?.linked && sync?.state === 'synced' && <small>This cloud copy is not linked to Google or email. You cannot restore it by signing in until you link an account below.</small>}
     </div>
-    {syncNeedsReview(sync) && (sync.retrySync || onBackup) && <div className="account-sync-recovery-actions">
-      {sync.retrySync && <button type="button" className="button secondary" disabled={busy} onClick={sync.retrySync}>Retry sync</button>}
+    {(retrying || syncNeedsReview(sync)) && (sync.retrySync || onBackup) && <div className="account-sync-recovery-actions">
+      {sync.retrySync && <button type="button" className="button secondary" disabled={busy || retrying} onClick={sync.retrySync}>{retrying ? 'Retrying…' : 'Retry sync'}</button>}
       {onBackup && <button type="button" className="button quiet" disabled={busy} onClick={onBackup}>Back up ROOK</button>}
     </div>}
     <EmailVerification sync={sync||{}}/>

@@ -154,8 +154,8 @@ export function planSyncReconciliation({ localEntities, cloudEntities, acknowled
 }
 
 export function syncMutationId({ profileId, deviceId, generation, proposal }) {
-  if (!profileId || !deviceId || !Number.isSafeInteger(generation) || generation < 0 || !proposal?.key || !['upsert', 'delete'].includes(proposal.operation)) throw new Error('Invalid sync mutation identity.');
-  return digest([ACCOUNT_SYNC_SCHEMA, profileId, deviceId, generation, proposal.key, proposal.operation, proposal.entity?.digest || null]);
+  if (!profileId || !deviceId || !Number.isSafeInteger(generation) || generation < 0 || !proposal?.key || !['upsert', 'delete'].includes(proposal.operation) || !Number.isSafeInteger(proposal.baseRevision) || proposal.baseRevision < 0) throw new Error('Invalid sync mutation identity.');
+  return digest([ACCOUNT_SYNC_SCHEMA, profileId, deviceId, generation, proposal.key, proposal.operation, proposal.baseRevision, proposal.entity?.digest || null]);
 }
 
 export function applySyncDownloads(state, downloads) {
