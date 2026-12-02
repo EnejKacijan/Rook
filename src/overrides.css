@@ -509,8 +509,6 @@ body {
 .restriction-spinner,.button-spinner { display: inline-block; width: 18px; height: 18px; flex: 0 0 18px; border: 2px solid color-mix(in srgb, var(--rook-accent) 20%, transparent); border-top-color: var(--rook-accent-text); border-radius: 50%; animation: restriction-spin .72s linear infinite; }
 .button-spinner { width: 16px; height: 16px; flex-basis: 16px; margin-right: 8px; border-color: rgba(255,255,255,.38); border-top-color: #fff; vertical-align: -3px; }
 @keyframes restriction-spin { to { transform: rotate(360deg); } }
-.today-start-button { transition: transform 120ms ease, filter 120ms ease; }
-.today-start-button:active:not(:disabled) { transform: scale(.985); filter: brightness(.94); }
 .today-start-button:disabled[aria-busy="true"] { opacity: 1; }
 .today-hero .today-start-error { margin: 9px 2px 0; color: #9a3f32; font-size: 12px; }
 .today-adjust-actions { display: flex; flex-direction: column; align-items: center; gap: 7px; margin-top: 11px; }
@@ -520,8 +518,6 @@ body {
 .today-adjust-entry { font-size: 11px !important; font-weight: 750; letter-spacing: .08em; }
 @media (prefers-reduced-motion: reduce) {
   .restriction-spinner,.button-spinner { animation-duration: 1.5s; }
-  .today-start-button { transition: none; }
-  .today-start-button:active:not(:disabled) { transform: none; }
 }
 .today-hero .training-safety-summary { margin-top: 18px; }
 .today-hero .training-safety-summary + .button { margin-top: 12px; }
@@ -1609,7 +1605,7 @@ button.today-block-week:focus-visible { outline: 2px solid var(--rook-accent); o
 .exercise-detail-overview.has-illustration { display: grid; grid-template-columns: minmax(0, 1fr) 92px; align-items: start; gap: 18px; }
 .exercise-detail-overview > div { min-width: 0; }
 .exercise-detail-art-button { width: 92px; height: 92px; padding: 0; border: 0; border-radius: 20px; background: transparent; color: inherit; transition: transform 120ms cubic-bezier(.2, 0, 0, 1); }
-.exercise-detail-art-button:active { transform: scale(.97); }
+.exercise-detail-art-button:not(:disabled)[data-row-pressed] { transform: scale(.97); }
 .exercise-detail-art-button:focus-visible { outline: 2px solid var(--rook-focus-ring, #1f6b4c); outline-offset: 3px; }
 .exercise-detail-art { width: 92px; height: 92px; object-fit: contain; border-radius: 20px; background: #f1eee8; padding: 8px; }
 .exercise-detail-target { margin-top: 14px !important; color: #6f6c68; font-size: 12.5px; font-weight: 650; line-height: 1.4; }
@@ -1620,7 +1616,7 @@ button.today-block-week:focus-visible { outline: 2px solid var(--rook-accent); o
 }
 @media (prefers-reduced-motion: reduce) {
   .exercise-detail-art-button { transition: none; }
-  .exercise-detail-art-button:active { transform: none; }
+  .exercise-detail-art-button:not(:disabled)[data-row-pressed] { transform: none; }
 }
 .appearance-screen > .appearance-credits { margin-top: 24px; padding-top: 20px; border-top: 1px solid rgba(27,26,25,.07); }
 .appearance-credits p { max-width: 390px; margin: 8px 0 0; color: #8b8883; font-size: 11.5px; line-height: 1.55; }

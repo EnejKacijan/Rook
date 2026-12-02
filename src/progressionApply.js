@@ -2,13 +2,24 @@ import {nextWorkoutAdvice} from './nextWorkoutAdvice.js';
 import {progressionComparableSet} from './advancedLogging.js';
 import {userEditedWeight} from './workoutWeightChanges.js';
 
-const fields=['weight','touched','weightEntryMode','weightProvenance','weightSourceSetId'];
+const loadFields=['weight','touched','weightEntryMode','weightProvenance','weightSourceSetId'];
+const repFields=['reps','touched','repsEntryMode','repsSourceSetId'];
+const eligible = set => set && !set.completed && set.planned !== false && !set.added &&
+  progressionComparableSet(set) && !set.segments?.length && !Object.values(set.sides || {}).some(side => side.completed);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export function progressionApplyTargets(exercise,advice){
   if(advice?.afterDeload)return [];
+  const increase=advice?.repIncrease;
+  if(increase){
+    const set=exercise?.sets?.[increase.setIndex];
+    if(!eligible(set)||set.sides||set.repsEntryMode||
+      set.touched&&!set.weightEntryMode&&!set.rirEntryMode) return [];
+    const load=Number(set.weight)>0?Number(set.weight):null;
+    return set.reps===increase.from&&load===increase.load ? [set] : [];
+  }
   if(!(advice?.weight>0)||!(advice.fromWeight>0))return [];
-  return (exercise?.sets||[]).filter(set=>!set.completed&&set.planned!==false&&!set.added&&progressionComparableSet(set)&&!set.segments?.length&&
-    !Object.values(set.sides||{}).some(side=>side.completed)&&!userEditedWeight(set)&&!(set.touched&&!set.weightEntryMode&&!set.weightProvenance)&&
+  return (exercise?.sets||[]).filter(set=>eligible(set)&&
+    !userEditedWeight(set)&&!(set.touched&&!set.weightEntryMode&&!set.weightProvenance)&&
     (set.weight==null||set.weight===''||Number(set.weight)===advice.fromWeight));
 }
 export function prepareProgressionApply(state,{sessionId,exerciseId,advice,units}){
@@ -21,8 +32,15 @@ export function prepareProgressionApply(state,{sessionId,exerciseId,advice,units
   const patches=[];let previous=null;
   const sets=exercise.sets.map(set=>{
     if(!ids.has(set.id)){previous=null;return set;}
-    const after={...set,weight:current.weight,touched:true,weightEntryMode:previous?'auto':'manual',weightProvenance:'progression'};
-    if(previous)after.weightSourceSetId=previous.id;else delete after.weightSourceSetId;
+    const after={...set,touched:true};
+    const fields=current.repIncrease?repFields:loadFields;
+    if(current.repIncrease){
+      Object.assign(after,{reps:current.repIncrease.to,repsEntryMode:'progression'});
+      delete after.repsSourceSetId;
+    }else{
+      Object.assign(after,{weight:current.weight,weightEntryMode:previous?'auto':'manual',weightProvenance:'progression'});
+      if(previous)after.weightSourceSetId=previous.id;else delete after.weightSourceSetId;
+    }
     patches.push({setId:set.id,after:structuredClone(after),patch:fields.map(key=>({key,existed:Object.hasOwn(set,key),value:structuredClone(set[key])}))});
     previous=after;return after;
   });

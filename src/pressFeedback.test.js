@@ -38,6 +38,18 @@ it.each(['remove','hidden','disabled'])('sheet dismiss/unmount/disable clears a 
  pointer('pointerdown');if(mode==='remove')button.remove();else if(mode==='hidden')host.setAttribute('aria-hidden','true');else button.disabled=true;
  await Promise.resolve();expect(pressed()).toBe(false);
 });
+it('a pointer-driven focus transfer into the pressed control preserves feedback until release',()=>{
+ const note=host.querySelector('textarea');note.focus();pointer('pointerdown');button.focus();
+ expect(pressed()).toBe(true);pointer('pointerup');expect(pressed()).toBe(false);
+ pointer('pointerdown');note.focus();expect(pressed()).toBe(false);
+});
+it('covers checkbox and radio labels, including an associated switch face',()=>{
+ host.insertAdjacentHTML('beforeend','<label><input type="radio" name="choice">Choice</label><input type="checkbox" id="pref"><label for="pref" aria-hidden="true">Switch</label>');
+ const choice=host.querySelector('input[type="radio"]'),face=host.querySelector('label[for="pref"]');
+ pointer('pointerdown',choice);expect(choice.closest('label').hasAttribute('data-row-pressed')).toBe(true);expect(choice.checked).toBe(false);
+ pointer('pointerup');pointer('pointerdown',face);expect(face.hasAttribute('data-row-pressed')).toBe(true);
+ pointer('pointercancel');host.querySelector('#pref').disabled=true;pointer('pointerdown',face);expect(face.hasAttribute('data-row-pressed')).toBe(false);
+});
 it('selected state is independent and is not mutated by down, cancellation or release',()=>{
  const selected=host.querySelector('[aria-pressed]');pointer('pointerdown',selected);expect(selected.getAttribute('aria-pressed')).toBe('true');
  pointer('pointercancel',selected);expect(selected.getAttribute('aria-pressed')).toBe('true');expect(selected.hasAttribute('data-row-pressed')).toBe(false);
@@ -59,9 +71,10 @@ it('blocking modal backgrounds and disabled radio labels do not acquire a press'
  host.insertAdjacentHTML('beforeend','<fieldset disabled><button type="button">Apply theme</button></fieldset>');
  pointer('pointerdown',host.querySelector('fieldset button'));expect(host.querySelector('[data-row-pressed]')).toBeNull();
 });
-it('press CSS has no scale/travel/background, while canonical keyboard focus and selected styles remain',()=>{
+it('rows retain opacity feedback while only logger faces take on a press tint',()=>{
  const css=readFileSync('src/pressFeedback.css','utf8');
- expect(css).not.toMatch(/(?:transform|background(?:-color)?|outline)\s*:/);expect(css).toContain('--rook-press-opacity: .84');expect(css).not.toMatch(/^\s*\*\s*\{/m);
+ expect(css).not.toMatch(/(?:transform|outline)\s*:/);expect(css).toContain('--rook-press-opacity: .84');expect(css).not.toMatch(/^\s*\*\s*\{/m);
+ expect(css).toMatch(/\.stepper-sign,.*\.check-mark\) \{\s*background-color: var\(--rook-accent-soft\)/);
  const swipe=readFileSync('src/swipeActionRow.css','utf8');expect(swipe).toContain('.swipe-up-next-body:focus-visible');expect(swipe).toContain('.swipe-up-next-body:has(button:focus-visible)');expect(swipe).not.toContain('.swipe-up-next-body:focus-within');
  expect(readFileSync('src/segmentedControl.css','utf8')).toContain('button:focus-visible');
  const coach=readFileSync('src/coach.css','utf8');expect(coach).toContain('coach-latest-enter 160ms ease-out backwards');expect(coach).not.toContain('scale(1.12)');

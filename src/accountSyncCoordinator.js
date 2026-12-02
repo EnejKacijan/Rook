@@ -56,7 +56,12 @@ export async function syncAccountOnce({ storage, local, accountUid, newlyCreated
   if (completedPending.length) ledger = updateAccountSyncLedger(storage, profileId, current => ({ ...current, acknowledged: Object.fromEntries(acknowledged), pending: current.pending.filter(item => !completedPending.some(done => done.mutationId === item.mutationId)) }));
   const localEntities = syncEntities(local.state);
   const plan = planSyncReconciliation({ localEntities, cloudEntities: remote.entities, acknowledged, explicitDeletes: new Set(ledger.deleteIntents) });
-  if (plan.blocked.length || plan.conflicts.length || ledger.missingIntent?.length) return status('needs-attention', { category: plan.blocked[0]?.reason || plan.conflicts[0]?.reason || 'delete-intent-missing', pendingCount: ledger.pending.length });
+  const archived = new Set(plan.archived);
+  const missingIntent = ledger.missingIntent.filter(key => !archived.has(key));
+  if (plan.blocked.length || plan.conflicts.length || missingIntent.length) return status('needs-attention', { category: plan.blocked[0]?.reason || plan.conflicts[0]?.reason || 'delete-intent-missing', pendingCount: ledger.pending.length });
+  if (archived.size) ledger = updateAccountSyncLedger(storage, profileId, current => ({
+    ...current, missingIntent, pending: current.pending.filter(item => !archived.has(item.proposal.key)),
+  }));
   if (plan.discarded.length) ledger = updateAccountSyncLedger(storage, profileId, current => ({
     ...current,
     pending: current.pending.filter(item => !plan.discarded.some(done => done.key === item.proposal.key)),

@@ -118,7 +118,7 @@
 .button.primary:not(:disabled) {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 10px 22px -14px var(--rook-accent-shadow);
 }
-.button.primary:not(:disabled):active { box-shadow: none; }
+.button.primary:not(:disabled)[data-row-pressed] { box-shadow: none; }
 
 /* ── Dark — "Graphite" ──────────────────────────────────────────────────
    Neutral, green-undertone surfaces carry depth while ROOK green remains the
@@ -927,8 +927,7 @@
     transform var(--rook-motion-press-out) var(--rook-ease-release),
     background-color var(--rook-motion-state) var(--rook-ease-standard),
     border-color var(--rook-motion-state) var(--rook-ease-standard),
-    color var(--rook-motion-state) var(--rook-ease-standard),
-    filter var(--rook-motion-press-out) var(--rook-ease-standard);
+    color var(--rook-motion-state) var(--rook-ease-standard);
 }
 .today-screen .week-strip .today-date::after {
   content: "";
@@ -941,11 +940,7 @@
   background: var(--rook-accent);
   transform: translateX(-50%);
 }
-.today-screen .week-strip button:not(:disabled):active {
-  transform: translateY(1px) scale(.965);
-  filter: brightness(.94);
-  transition-duration: var(--rook-motion-press-in);
-}
+
 :root .today-screen .week-strip .selected-day :is(small, strong) {
   color: var(--rook-week-selected-text);
   font-weight: 850;
@@ -961,25 +956,23 @@
     transform var(--rook-motion-press-out) var(--rook-ease-release),
     background-color var(--rook-motion-state) var(--rook-ease-standard),
     color var(--rook-motion-state) var(--rook-ease-standard),
-    border-color var(--rook-motion-state) var(--rook-ease-standard),
-    filter var(--rook-motion-press-out) var(--rook-ease-standard);
+    border-color var(--rook-motion-state) var(--rook-ease-standard);
 }
-:is(.button, .warmup-finish):not(:disabled):active {
-  transform: translateY(1px) scale(.985);
-  filter: brightness(.94);
-  transition-duration: var(--rook-motion-press-in);
+@media (prefers-reduced-motion: no-preference) {
+  :is(.button:not(.quiet,.exercise-row-feedback), .warmup-finish):not(:disabled):not([aria-disabled="true"])[data-row-pressed] {
+    transform: scale(.985);
+    transition-duration: var(--rook-motion-press-in);
+  }
+  .today-screen .week-strip button:not(:disabled)[data-row-pressed] {
+    transform: scale(.97);
+    transition-duration: var(--rook-motion-press-in);
+  }
 }
 .text-button:not(:disabled) {
-  transition:
-    transform var(--rook-motion-press-out) var(--rook-ease-release),
-    color var(--rook-motion-state) var(--rook-ease-standard),
+  transition: color var(--rook-motion-state) var(--rook-ease-standard),
     background-color var(--rook-motion-state) var(--rook-ease-standard);
 }
-.text-button:not(:disabled):active {
-  transform: scale(.97);
-  transition-duration: var(--rook-motion-press-in);
-}
-:root[data-style="premium"] :is(.button.primary, .warmup-finish):not(:disabled):active {
+:root[data-style="premium"] :is(.button.primary, .warmup-finish):not(:disabled)[data-row-pressed] {
   background: var(--rook-accent-strong);
   border-color: var(--rook-accent-strong);
 }
@@ -1005,11 +998,9 @@
   :is(.button, .warmup-finish, .text-button) {
     transition: none;
   }
-  :is(.button, .warmup-finish, .text-button):not(:disabled):active { transform: none; filter: none; }
   .today-screen .week-strip button {
     transition: none;
   }
-  .today-screen .week-strip button:not(:disabled):active { transform: none; filter: none; }
   .workout-screen .workout-warmup { transition-duration: 0ms; }
   .setting-switch i, .setting-switch i::after { transition: none; }
 }
@@ -1034,7 +1025,7 @@
 }
 :root[data-appearance="dark"] :is(.today-hero, .exercise-preview) { border-color: var(--rook-border); }
 :root[data-appearance="dark"] .coach-screen .coach-message { border-color: transparent; }
-:root[data-appearance="dark"] :is(.primary, .warmup-finish):active { background: var(--rook-accent-strong); border-color: var(--rook-accent-strong); }
+:root[data-appearance="dark"] :is(.primary, .warmup-finish):not(:disabled)[data-row-pressed] { background: var(--rook-accent-strong); border-color: var(--rook-accent-strong); }
 
 /* Active logging stays neutral-first in Graphite: one accent signal per state. */
 :root[data-appearance="dark"] .workout-screen .set-row.set-done {

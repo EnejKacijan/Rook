@@ -4,7 +4,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {createReturningUserFixture} from './demoFixture.js';
 import {hydrateStoredState,saveState,serializeState,startWorkout} from './domain.js';
 import {readLocalState,PRIMARY_KEY} from './localStateStorage.js';
-import {ensureAccountSyncLedger,readAccountSyncLedger} from './accountSyncOutbox.js';
+import {ensureAccountSyncLedger,readAccountSyncLedger,updateAccountSyncLedger} from './accountSyncOutbox.js';
 import {planSyncReconciliation,syncEntities} from './accountSyncModel.js';
 import {resolveAccountStartup} from './accountStartup.js';
 import {saveWorkoutTemplate,templateDraft} from './savedWorkouts.js';
@@ -321,4 +321,26 @@ it('never starts Google linking from an unreadable local profile',async()=>{
   await expect(sync().secureWithGoogle()).rejects.toThrow();
   expect(firebase.link).not.toHaveBeenCalled();
   expect(localStorage.getItem(PRIMARY_KEY)).toBe('{invalid');
+});
+
+it('retains the last acknowledged sync for the signed-in account and retries immediately on request',async()=>{
+  const state=hydrateStoredState(createReturningUserFixture(1));
+  expect(saveState(state,{storage:localStorage,reason:'sync-retry-fixture'})).toBe(true);
+  const uid='same-account', lastSuccessAt='2026-10-11T12:00:00Z';
+  ensureAccountSyncLedger(localStorage,state.profile.id,{accountUid:uid});
+  updateAccountSyncLedger(localStorage,state.profile.id,ledger=>({...ledger,lastSuccessAt}));
+  firebase.client={auth:{currentUser:{uid,isAnonymous:false,email:'owner@example.test',providerData:[{providerId:'password'}]},authStateReady:async()=>{}},
+    authApi:{onAuthStateChanged:()=>()=>{}}};
+  firebase.cloud=cloud();
+  let current;
+  const update=vi.fn(), Harness=()=>{current=useAccountSync({state,update,persistenceFailed:false});return null;};
+  host=document.createElement('div');document.body.append(host);root=createRoot(host);
+  await act(async()=>root.render(<Harness/>));
+  await waitForState(()=>current,'offline');
+  expect(current.lastSuccessAt).toBe(lastSuccessAt);
+  firebase.cloud.setOnline();
+  await act(async()=>current.retrySync());
+  await waitForState(()=>current,'synced');
+  expect(current.pendingCount).toBe(0);
+  expect(current.lastSuccessAt).not.toBe(lastSuccessAt);
 });

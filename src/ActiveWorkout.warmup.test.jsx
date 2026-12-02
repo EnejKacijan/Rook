@@ -115,9 +115,9 @@ it('shows the flexible cardio recommendation without changing checks or working 
   mount();const before=structuredClone(current.activeWorkout.exercises);
   tap('.workout-warmup-toggle');settle();
   expect(rows()[0].textContent).toContain('5 min');
-  expect(node('.warmup-general-guidance').textContent).toContain("Shorten this if you're already warm");
-  expect(node('.warmup-general-guidance').closest('button')).toBeNull();
-  expect(node('.warmup-general-guidance').closest('details').open).toBe(false);
+  expect(node('.warmup-general-guidance')).toBeNull();
+  tap('[aria-label="About warm-up"]');
+  expect(document.querySelector('.profile-information-copy').textContent).toContain("Shorten this if you're already warm");
   expect(progress().done).toBe(0);
   expect(current.activeWorkout.exercises).toEqual(before);
 });
@@ -129,12 +129,21 @@ it('keeps the expanded checklist concise while routine guidance stays available 
   expect(node('.workout-warmup-toggle').getAttribute('aria-label')).toContain(`0 of ${progress().total} warm-up steps complete`);
   expect([...host.querySelectorAll('.warmup-section-label')].map(item=>item.textContent.trim())).toEqual(['Warm-up sets']);
   expect(node('.warmup-exit').classList.contains('text-button')).toBe(true);
-  const tips=node('.warmup-tips');expect(tips.open).toBe(false);expect(node('.warmup-count-note').closest('details')).toBe(tips);
-  tap('.warmup-tips summary');expect(tips.open).toBe(true);expect(tips.textContent).toContain('Tap each step when done.');
-  expect(tips.textContent).toContain("Shorten this if you're already warm");
-  tap('.warmup-tips summary');expect(tips.querySelector('summary').getAttribute('aria-expanded')).toBe('false');
-  expect(tips.querySelector('.rook-disclosure').hasAttribute('inert')).toBe(true);settle();
-  expect(tips.open).toBe(false);expect(current).toEqual(before);expect(save.mock.calls.filter(([key])=>key===STORAGE_KEY)).toEqual([]);
+  const info=node('[aria-label="About warm-up"]');
+  expect(info.getAttribute('aria-haspopup')).toBe('dialog');
+  expect(node('.warmup-details').textContent).not.toContain('working sets');
+  expect(document.querySelector('.profile-information-sheet')).toBeNull();
+  act(()=>{info.focus();info.click();});
+  const dialog=document.querySelector('.profile-information-sheet');
+  expect(dialog.textContent).toContain('Tap a step to mark it complete.');
+  expect(dialog.textContent).toContain('Warm-up sets don’t count toward working sets.');
+  expect(dialog.textContent).toContain("Shorten this if you're already warm");
+  act(()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
+  act(()=>vi.advanceTimersByTime(250));
+  expect(document.querySelector('.profile-information-sheet')).toBeNull();
+  act(()=>vi.advanceTimersByTime(16));
+  expect(document.activeElement).toBe(info);expect(expanded()).toBe('true');
+  expect(current).toEqual(before);expect(save.mock.calls.filter(([key])=>key===STORAGE_KEY)).toEqual([]);
 });
 
 it.each(['custom','imported','user','legacy'])('%s instructions and safety messages stay visible outside optional tips',kind=>{

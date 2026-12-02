@@ -52,7 +52,7 @@ export function prepareWorkoutWeightChange(state,{sessionId,exerciseId,setId,val
   return {state:next,record:{...identity,units:state.profile.units,patches},propagated};
 }
 
-export function canUndoWorkoutWeightChange(state,record){
+export function canUndoWorkoutSetChange(state,record){
   const exercise=record&&locate(state,record);
   return Boolean(exercise&&state.profile.units===record.units&&record.patches.every(change=>{
     const set=exercise.sets.find(item=>item.id===change.setId);
@@ -61,8 +61,8 @@ export function canUndoWorkoutWeightChange(state,record){
   }));
 }
 
-export function undoWorkoutWeightChange(state,record){
-  if(!canUndoWorkoutWeightChange(state,record))return state;
+export function undoWorkoutSetChange(state,record){
+  if(!canUndoWorkoutSetChange(state,record))return state;
   const exercise=locate(state,record),changes=new Map(record.patches.map(change=>[change.setId,change.patch]));
   const sets=exercise.sets.map(set=>{
     const patch=changes.get(set.id);if(!patch)return set;

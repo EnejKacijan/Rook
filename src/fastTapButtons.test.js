@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { bindStepperTouch } from './stepperTouch.js';
+import { bindFastTapButtons } from './fastTapButtons.js';
 
 let release, plus, minus, click;
 function touch(type, node = plus, { x = 80, y = 25, count = 1, id = 1, cancelable = true, prevented = false } = {}) {
@@ -19,7 +19,7 @@ beforeEach(() => {
   [minus, plus] = document.querySelectorAll('.stepper button');
   for (const button of [minus, plus]) vi.spyOn(button, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, right: 100, bottom: 50 });
   click = vi.fn(); plus.addEventListener('click', click); minus.addEventListener('click', click);
-  release = bindStepperTouch(document);
+  release = bindFastTapButtons(document);
 });
 afterEach(() => { release(); document.body.innerHTML = ''; vi.restoreAllMocks(); });
 

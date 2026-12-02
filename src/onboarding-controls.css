@@ -20,7 +20,9 @@
 .select-all-check input:focus-visible + i { outline: 3px solid var(--rook-focus-ring-soft, rgba(31,107,76,.35)); outline-offset: 2px; }
 .option-list.day-options { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 12px; overflow-x: clip; }
 .option-list.day-options .onboarding-option { position: relative; width: calc((100% - 18px) / 4); min-width: 48px; min-height: 48px; flex: 0 1 calc((100% - 18px) / 4); padding: 0 17px 0 10px; justify-content: center; border-radius: 12px; transition: transform 120ms cubic-bezier(.2, 0, 0, 1), background-color 180ms cubic-bezier(.2, 0, 0, 1), border-color 180ms cubic-bezier(.2, 0, 0, 1), color 180ms cubic-bezier(.2, 0, 0, 1); }
-.option-list.day-options .onboarding-option:active { transform: scale(.98); }
+@media (prefers-reduced-motion: no-preference) {
+  .option-list.day-options .onboarding-option:not(:disabled)[data-row-pressed] { transform: scale(.98); }
+}
 .day-options .option-card-copy { align-items: center; }
 .day-options .option-card-copy strong { font-size: 12px; text-align: center; }
 .day-options .option-card-check { position: absolute; top: 5px; right: 6px; display: block; width: auto; margin: 0; font-size: 9px; line-height: 1; }
@@ -178,7 +180,6 @@
 .schedule-duration .option-card-check { display: none; }
 .schedule-days .day-options { margin-top: 7px; }
 .schedule-days .day-options .onboarding-option:disabled { opacity: 1; cursor: default; }
-.schedule-days .day-options .onboarding-option:disabled:active { transform: none; }
 .schedule-selection-count { display: block; margin-top: 7px; color: #77736e; font-size: 10.5px; }
 .schedule-hint { display: block; margin-top: 6px; color: #8b6440; font-size: 10px; }
 .setup-environment .option-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 0; }
@@ -320,7 +321,6 @@
 .priority-settings .priority-choice-group { margin-top: 0; }
 .priority-settings .priority-choice-group .option-list { margin-top: 6px; }
 .onboarding-option.locked-option { opacity: .43; cursor: not-allowed; }
-.onboarding-option.locked-option:active { transform: none; }
 .priority-settings > .physique-review-entry { margin-bottom: 18px; }
 .priority-settings > .button { margin-top: 8px; }
 .priority-save-status { margin: 12px 0 2px; color: var(--rook-secondary, #527363); font-size: 11px; line-height: 1.45; }
@@ -348,7 +348,6 @@
   .step-progress .progress-line > span { transition-duration: 80ms; }
   .onboarding:not(.entry-screen):not(.physique-review-screen) .onboarding-content { animation: onboarding-step-fade 120ms linear; }
   .option-list.day-options .onboarding-option { transition: background-color 80ms linear, border-color 80ms linear, color 80ms linear; }
-  .option-list.day-options .onboarding-option:active { transform: none; }
   @keyframes onboarding-step-fade {
     from { opacity: 0; }
     to { opacity: 1; }

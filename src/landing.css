@@ -72,7 +72,7 @@
 }
 .entry-v2 button:focus-visible { outline: 2px solid var(--rook-focus-ring); outline-offset: 2px; }
 .entry-v2 .restore-backup-action:active { color: var(--rook-accent-text); }
-.entry-v2 .entry-primary-action > button:active { background: var(--rook-accent-fill-strong); }
+.entry-v2 .entry-primary-action > button:not(:disabled)[data-row-pressed] { background: var(--rook-accent-fill-strong); }
 /* These quiet roles must also win over the theme's generic dark buttons/headings. */
 :root[data-appearance] .entry-v2 :is(.restore-backup-action, .entry-micro-label) { color: var(--rook-secondary); }
 @media (max-width: 359px) {

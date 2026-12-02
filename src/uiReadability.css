@@ -156,7 +156,6 @@
   min-width:0; padding:8px 10px; font-size:.75rem; line-height:1.35;
   font-weight:700; letter-spacing:.04em; white-space:normal;
 }
-:root .workout-screen .warmup-count-note,
 :root .workout-screen .warmup-general-guidance { font-size:14px; line-height:1.45; }
 :root .workout-screen .warmup-section-label,
 :root .rest-timer .eyebrow { font-size:12px; line-height:1.3; }

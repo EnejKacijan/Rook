@@ -17,6 +17,7 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   background: var(--rook-bg);
   border-top: 1px solid var(--rook-border);
+  touch-action: manipulation;
   /* Persistent shell, not an entering page. Keep one motion contract across
      every tab and keyboard hide/show; replaying an entrance moves the shell. */
   animation: none;
@@ -48,7 +49,7 @@
   transform-origin: center;
   transition: transform var(--rook-motion-press-out,120ms) var(--rook-ease-standard);
 }
-.bottom-nav button:active .nav-icon { transform: scale(.96); transition-duration: 0ms; }
+.bottom-nav button:not(:disabled)[data-row-pressed] .nav-icon { transform: scale(.96); transition-duration: 0ms; }
 .nav-icon-line { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: square; stroke-linejoin: miter; }
 .nav-icon-solid { display: none; fill: currentColor; stroke: none; }
 .nav-icon-knockout { fill: var(--rook-bg); }
@@ -64,5 +65,5 @@
 @media (prefers-reduced-motion: reduce) { .bottom-nav .nav-label { transition: none; } }
 @media (prefers-reduced-motion: reduce) {
   .bottom-nav .nav-icon { transition: none; }
-  .bottom-nav button:active .nav-icon { transform: none; }
+  .bottom-nav button:not(:disabled)[data-row-pressed] .nav-icon { transform: none; }
 }

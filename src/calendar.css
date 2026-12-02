@@ -89,12 +89,10 @@
     border-color 180ms cubic-bezier(.2, 0, 0, 1),
     color 180ms cubic-bezier(.2, 0, 0, 1);
 }
-.week-strip button:active { transform: scale(.98); }
 @media (prefers-reduced-motion: reduce) {
   .week-strip button {
     transition: background-color 80ms linear, border-color 80ms linear, color 80ms linear;
   }
-  .week-strip button:active { transform: none; }
 }
 .rest-day-state { margin-top: 32px; }
 .rest-day-state h1 { margin: 10px 0 0; font-size: 36px; }

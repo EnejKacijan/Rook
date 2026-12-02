@@ -40,12 +40,16 @@ function AccountConfirmation({ Modal, title, description, cancelLabel, confirmLa
     </section>}</Modal>, document.body);
 }
 
+const syncNeedsReview = sync => ['offline', 'auth-unavailable', 'needs-attention'].includes(sync?.state);
+const syncIssueCode = category => typeof category === 'string' && /^(?:auth\/)?[a-z][a-z-]{1,63}$/.test(category) ? category : 'unknown';
+
 function AccountSyncInformation({sync}) {
   const current = sync?.state === 'synced' && sync.pendingCount === 0;
   const lastSync = sync?.lastSuccessAt ? new Date(sync.lastSuccessAt) : null;
   return <>
     <p>{sync?.linked ? `${sync.providerName || 'Google'} account connected.${current ? ' Your ROOK training data is backed up.' : ''}` : 'Your training is saved on this device.'}</p>
-    <p className="account-info-last-sync">Last successful sync: {lastSync && Number.isFinite(lastSync.getTime()) ? lastSync.toLocaleString() : 'Time unavailable'}</p>
+    <p className="account-info-last-sync">Last successful sync: {lastSync && Number.isFinite(lastSync.getTime()) ? lastSync.toLocaleString() : 'No sync time recorded on this device'}</p>
+    {syncNeedsReview(sync) && <p>Sync issue code: <code>{syncIssueCode(sync.category || sync.state)}</code></p>}
     <p>Workout photos stay on this device; cloud sync does not include them.</p>
   </>;
 }
@@ -63,7 +67,7 @@ export function accountSyncStatus(sync) {
   }
 }
 
-export function AccountSyncPanel({ sync, displayName, Modal, backgroundRef }) {
+export function AccountSyncPanel({ sync, displayName, Modal, backgroundRef, onBackup }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [collision, setCollision] = useState(false);
   const [confirmation, setConfirmation] = useState(null);
@@ -105,6 +109,10 @@ export function AccountSyncPanel({ sync, displayName, Modal, backgroundRef }) {
     {sync?.linked && !(sync?.state === 'synced' && sync.pendingCount === 0) && <small>Cloud backup still needs to finish; your data stays on this device.</small>}
     {!sync?.linked && sync?.state === 'synced' && <small>This cloud copy is not linked to Google or email. You cannot restore it by signing in until you link an account below.</small>}
     </div>
+    {syncNeedsReview(sync) && (sync.retrySync || onBackup) && <div className="account-sync-recovery-actions">
+      {sync.retrySync && <button type="button" className="button secondary" disabled={busy} onClick={sync.retrySync}>Retry sync</button>}
+      {onBackup && <button type="button" className="button quiet" disabled={busy} onClick={onBackup}>Back up ROOK</button>}
+    </div>}
     <EmailVerification sync={sync||{}}/>
     {sync?.canAddPassword && !addingPassword && <button type="button" className="list-row account-add-password-entry" ref={passwordTrigger} disabled={busy}
       onClick={()=>{setAddingPassword(true);setPasswordAdded(false);setError('');}}><span><strong>Add password</strong><small>Also sign in with email</small></span><NavigationChevron/></button>}

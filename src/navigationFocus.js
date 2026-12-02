@@ -3,6 +3,14 @@
 // opt-in for managed navigation focus, never a blanket pointer-mode CSS reset.
 const bindings = new WeakMap();
 const marker = 'data-rook-pointer-focus';
+const pointerActivations = new WeakSet();
+
+// A committed gesture triggers the same action as tapping its button.
+export function activateNavigationFromPointer(target) {
+  pointerActivations.add(target);
+  try { target.click(); }
+  finally { pointerActivations.delete(target); }
+}
 const action = 'button, a[href], [role="button"]';
 
 export function bindNavigationFocus(doc = document) {
@@ -21,7 +29,7 @@ export function bindNavigationFocus(doc = document) {
   const activation = event => {
     // A virtual/assistive activation is not proof of pointer intent. Preserve
     // native indication; do not assume VoiceOver is a keyboard or a pointer.
-    if (event.detail === 0) { modality = 'unknown'; clear(); }
+    if (event.detail === 0 && !pointerActivations.has(event.target)) { modality = 'unknown'; clear(); }
     else modality = 'pointer';
   };
   const focusChanged = event => {

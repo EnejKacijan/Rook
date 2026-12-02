@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { bindNavigationFocus, focusNavigationTarget } from './navigationFocus.js';
+import { activateNavigationFromPointer, bindNavigationFocus, focusNavigationTarget } from './navigationFocus.js';
 let dispose;
 const attr = 'data-rook-pointer-focus';
 beforeEach(() => {
@@ -59,6 +59,20 @@ it('Escape clears pointer origin before a topmost viewer stops keyboard propagat
 it('a normal pointer click preserves its origin for the ensuing managed focus', () => {
   pointer(); el('primary').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
   focusNavigationTarget(el('close')); expect(el('close').hasAttribute(attr)).toBe(true);
+});
+it('a committed swipe restores managed pointer focus through its Back button', () => {
+  key('Tab');
+  const back = el('back');
+  const trigger = el('primary');
+  back.addEventListener('click', event => {
+    expect(event.detail).toBe(0);
+    focusNavigationTarget(trigger);
+  }, { once: true });
+  activateNavigationFromPointer(back);
+  expect(document.activeElement).toBe(trigger);
+  expect(trigger.getAttribute(attr)).toBe('true');
+  back.click();
+  expect(trigger.hasAttribute(attr)).toBe(false);
 });
 it('focus moving independently to a different element clears stale target presentation', () => {
   pointer(); focusNavigationTarget(el('back')); el('primary').focus(); expect(el('back').hasAttribute(attr)).toBe(false);

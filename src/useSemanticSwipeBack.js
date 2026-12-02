@@ -3,6 +3,7 @@ import {bindEdgeBack,standaloneNavigation} from './edgeBack.js';
 import {pageBackMotion} from './swipePageMotion.js';
 import {bindSwipeHistory} from './swipeHistory.js';
 import {rookPlatform} from './platform.js';
+import {activateNavigationFromPointer} from './navigationFocus.js';
 const SURFACE = 'main.screen,.screen,.workout-screen,.profile-screen,.onboarding,.coach-history-surface,.coach-content-surface,.supplemental-limits-input,.import-resolution,.combine-review-surface';
 function workoutOverlayOpen(surface) {
   return surface.hasAttribute('data-active-workout') && [...document.querySelectorAll('[role="dialog"],[role="alertdialog"],[role="menu"],[role="tooltip"],.modal-layer')].some(layer=>!layer.closest('[inert],[aria-hidden="true"],[hidden]')&&layer.getClientRects().length);
@@ -77,7 +78,7 @@ export function useSemanticSwipeBack(){
         else settled?.clear();
       },
       render:(x,ms)=>{motion ||= pageBackMotion(selected.surface);motion?.render(x,ms);},
-      onBack:()=>{selected.surface.dataset.swipeBackCommitted='true';selected.button.click();const settled=leaving;leaving=null;settled?.afterBack();},
+      onBack:()=>{selected.surface.dataset.swipeBackCommitted='true';activateNavigationFromPointer(selected.button);const settled=leaving;leaving=null;settled?.afterBack();},
     });
     return()=>{document.removeEventListener('pointerdown',pointerStart,true);dispose();disposeHistory();};
   },[]);

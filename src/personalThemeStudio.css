@@ -1,6 +1,6 @@
 /* The mounted app and studio share the staged root palette. */
 :root[data-personal-theme] .pro-theme-studio .button.primary:not(:disabled) { background:var(--rook-accent-fill);color:var(--rook-on-accent-fill);border-color:var(--rook-accent-fill); }
-:root[data-personal-theme] .pro-theme-studio .button.primary:not(:disabled):active { background:var(--rook-accent-fill-strong);border-color:var(--rook-accent-fill-strong); }
+:root[data-personal-theme] .pro-theme-studio .button.primary:not(:disabled)[data-row-pressed] { background:var(--rook-accent-fill-strong);border-color:var(--rook-accent-fill-strong); }
 :root[data-personal-theme] .pro-theme-studio .button.quiet { color:var(--rook-secondary); }
 /* Personal appearances share readable disabled CTA roles across the real app. */
 :root[data-personal-theme] button.button:is(.primary,.dark):disabled { opacity:1;background:var(--rook-disabled-surface);color:var(--rook-disabled-text);border-color:var(--rook-control-border); }

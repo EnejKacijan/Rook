@@ -30,7 +30,7 @@ export function nextWorkoutAdvice(exercise, history, profile, state=null) {
     ...advice,
     detail: `${advice.detail} The whole last session felt about right; follow the logged progression.`,
   };
-  if (rating === 'harder' && advice.type === 'progress') {
+  if (rating === 'harder' && (advice.type === 'progress' || advice.repIncrease)) {
     return {
       ...(advice.afterDeload?{afterDeload:true}:{}),
       type: 'hold',

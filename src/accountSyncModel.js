@@ -1,5 +1,7 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { assertStateContinuity, assertStateShape } from './localStateStorage.js';
+import { PLAN_HISTORY_RECENT_LIMIT } from './planHistory.js';
+import { TRAINING_BLOCK_ARCHIVE_LIMIT } from './trainingBlocks.js';
 
 // Pure reconciliation logic. No caller may apply these proposals before the
 // existing local checkpoint/write path and the cloud ownership check succeed.
@@ -77,11 +79,24 @@ export function classifySyncBootstrap({ localState, cloudProfileId, cloudEntitie
   return 'empty';
 }
 
+// A bounded local archive can evict an older version while the same record
+// remains backed up. Require a full window and an earlier valid date. A tie,
+// changed remote revision, or anything outside these archives still needs review.
+function historyCutoff(entities, domain, dateField, limit, preserveFirst = false) {
+  const values = [...entities.values()].filter(entity => entity.domain === domain).map(entity => entity.value);
+  if (values.length < limit + Number(preserveFirst)) return null;
+  const dates = values.map(value => Date.parse(value[dateField]));
+  if (!dates.every(Number.isFinite)) return null;
+  return dates.sort((a, b) => a - b).at(-limit);
+}
+
 // An acknowledged entry has {revision, digest}. Cloud documents carry
 // {revision, digest, deleted, value, syncSchemaVersion}. Absence is never a
 // deletion receipt; only an explicit tombstone can remove a local entity.
 export function planSyncReconciliation({ localEntities, cloudEntities, acknowledged = new Map(), explicitDeletes = new Set() }) {
-  const plan = { upload: [], download: [], settled: [], discarded: [], conflicts: [], blocked: [] };
+  const plan = { upload: [], download: [], settled: [], discarded: [], conflicts: [], blocked: [], archived: [] };
+  const planCutoff = historyCutoff(localEntities, 'planVersions', 'timestamp', PLAN_HISTORY_RECENT_LIMIT, true);
+  const blockCutoff = historyCutoff(localEntities, 'completedTrainingBlocks', 'completedAt', TRAINING_BLOCK_ARCHIVE_LIMIT);
   const keys = new Set([...localEntities.keys(), ...cloudEntities.keys(), ...acknowledged.keys(), ...explicitDeletes]);
   for (const entityKey of keys) {
     const local = localEntities.get(entityKey), cloud = cloudEntities.get(entityKey), base = acknowledged.get(entityKey);
@@ -93,6 +108,15 @@ export function planSyncReconciliation({ localEntities, cloudEntities, acknowled
     }
     if (base && (!Number.isSafeInteger(base.revision) || base.revision < 1)) { plan.blocked.push({ key: entityKey, reason: 'invalid-acknowledgement' }); continue; }
     if (base && !cloud) { plan.conflicts.push({ key: entityKey, reason: 'cloud-record-missing' }); continue; }
+    if (!local && base && cloud && !cloud.deleted && cloud.revision === base.revision &&
+        same(cloud.digest, base.digest) && !explicitDeletes.has(entityKey)) {
+      const value = cloud.value;
+      const prunedPlan = cloud.domain === 'planVersions' && value?.id === cloud.entityId &&
+        value.source !== 'Initial plan' && planCutoff !== null && Date.parse(value.timestamp) < planCutoff;
+      const prunedBlock = cloud.domain === 'completedTrainingBlocks' && value?.id === cloud.entityId &&
+        blockCutoff !== null && Date.parse(value.completedAt) < blockCutoff;
+      if (prunedPlan || prunedBlock) { plan.archived.push(entityKey); continue; }
+    }
     if (!base) {
       // A deletion requested after an in-flight first upload must win over
       // that upload's late acknowledgement. Never restore the removed item.

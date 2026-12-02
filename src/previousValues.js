@@ -58,7 +58,7 @@ export function previousValuesFutureChanges(state,identity,{protectedFields=[]}=
     const knownEntryMode=set.weightEntryMode||set.repsEntryMode||set.sideRepsEntryMode||set.rirEntryMode;
     if(set.touched&&!knownEntryMode)continue;
     if(userEditedWeight(set))delete values.weight;
-    if(set.repsEntryMode==='manual')delete values.reps;
+    if(['manual','progression'].includes(set.repsEntryMode))delete values.reps;
     if(values.sides){
       values.sides=Object.fromEntries(Object.entries(values.sides).flatMap(([side,fields])=>{
         if(set.sideRepsEntryMode?.[side]==='manual')return [];

@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {createReturningUserFixture} from './demoFixture.js';
 import {startWorkout,serializeState,deserializeState} from './domain.js';
-import {prepareWorkoutWeightChange,canUndoWorkoutWeightChange,undoWorkoutWeightChange} from './workoutWeightChanges.js';
+import {prepareWorkoutWeightChange,canUndoWorkoutSetChange,undoWorkoutSetChange} from './workoutWeightChanges.js';
 
 function fixture(weights=[15,15,12.5],id='barbell-bench-press'){
   const state=createReturningUserFixture(0),template=structuredClone(state.program.days[0]);
@@ -27,7 +27,7 @@ describe('one weight carry rule for history reuse and normal repeat',()=>{
     const result=change(state,17.5);expect(weights(result.state)).toEqual([17.5,17.5,12.5]);expect(result.propagated).toBe(1);
     expect(result.state.workouts).toEqual(before.workouts);expect(result.state.program).toEqual(before.program);
     expect(exercise(result.state).sets.map(set=>[set.reps,set.rir,set.completed])).toEqual(exercise(state).sets.map(set=>[set.reps,set.rir,set.completed]));
-    expect(undoWorkoutWeightChange(result.state,result.record)).toEqual({...state,activeWorkout:{...state.activeWorkout,updatedAt:result.state.activeWorkout.updatedAt}});
+    expect(undoWorkoutSetChange(result.state,result.record)).toEqual({...state,activeWorkout:{...state.activeWorkout,updatedAt:result.state.activeWorkout.updatedAt}});
   });
   it('same-valued manual entry is a boundary and does not allow propagation through it',()=>{
     const state=fixture([15,15,15]);Object.assign(exercise(state).sets[1],{weightEntryMode:'manual',weightProvenance:'explicit'});
@@ -83,7 +83,7 @@ describe('one weight carry rule for history reuse and normal repeat',()=>{
   it('Undo preserves later unrelated effort, notes and timer changes',()=>{
     const state=fixture(),result=change(state,20);result.state.activeWorkout.note='Keep';result.state.activeWorkout.rest={seconds:60};
     exercise(result.state).sets[1].rir=3;
-    const undone=undoWorkoutWeightChange(result.state,result.record);expect(weights(undone)).toEqual([15,15,12.5]);
+    const undone=undoWorkoutSetChange(result.state,result.record);expect(weights(undone)).toEqual([15,15,12.5]);
     expect(exercise(undone).sets[1].rir).toBe(3);expect(undone.activeWorkout.note).toBe('Keep');expect(undone.activeWorkout.rest).toEqual({seconds:60});
   });
   it.each(['edited','logged','removed','units','session'])('Undo safely expires after %s',kind=>{
@@ -93,8 +93,8 @@ describe('one weight carry rule for history reuse and normal repeat',()=>{
     if(kind==='removed')exercise(result.state).sets.splice(1,1);
     if(kind==='units')result.state.profile.units='lb';
     if(kind==='session')result.state.activeWorkout.id='another';
-    expect(canUndoWorkoutWeightChange(result.state,result.record)).toBe(false);
-    expect(undoWorkoutWeightChange(result.state,result.record)).toBe(result.state);
+    expect(canUndoWorkoutSetChange(result.state,result.record)).toBe(false);
+    expect(undoWorkoutSetChange(result.state,result.record)).toBe(result.state);
   });
   it('rejects stale targets and invalid values without any mutation',()=>{
     const state=fixture(),before=structuredClone(state);

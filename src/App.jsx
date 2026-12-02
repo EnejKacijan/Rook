@@ -189,7 +189,7 @@ import { nextWorkoutAdvice } from './nextWorkoutAdvice.js';
 import {progressionPresentation} from './progressionPresentation.js';
 import {ProgressionExplanation} from './ProgressionExplanation.jsx';
 import {progressionApplyTargets,prepareProgressionApply} from './progressionApply.js';
-import {canUndoWorkoutWeightChange,undoWorkoutWeightChange} from './workoutWeightChanges.js';
+import {canUndoWorkoutSetChange,undoWorkoutSetChange} from './workoutWeightChanges.js';
 import {ProgressionTipsPreference,ProgressionGuidanceSettings} from './ProgressionTipsPreference.jsx';
 import {progressionTipsEnabled} from './progressionTipsPreference.js';
 import { completedProgressWorkouts, selectProgressionRows, progressionSummary } from './progressionOverview.js';
@@ -6076,6 +6076,7 @@ export function Stepper({
   const shownValue = draft ?? value ?? "";
   const empty = shownValue === "";
   const presentedLabel = draft === null ? idleLabel : null;
+  const longValue = deferred && String(presentedLabel ?? shownValue).length > (workoutField === "weight" ? 6 : 2);
   const shownNumeric = normalizeStepperValue(shownValue, { min, integer });
   // One commit operation owns normalization, stepping and persistence.
   const commit = (raw, direction = 0) => {
@@ -6140,7 +6141,7 @@ export function Stepper({
     commit(raw, direction);
   };
   return (
-    <div className={`stepper ${empty ? "unset" : ""} ${className}`} data-workout-field={workoutField} data-value-length={deferred ? String(presentedLabel ?? shownValue).length : undefined}>
+    <div className={`stepper ${empty ? "unset" : ""} ${className}`} data-workout-field={workoutField} data-wide-value={longValue || undefined}>
       <button
         type="button"
         aria-label={`Decrease ${label}`}
@@ -6633,10 +6634,11 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
   const remainingSets = exercise.sets.filter((set) => !set.completed);
   const progressionCopy=progressionPresentation(recommendation,exercise,state.profile.units);
   const progressionTargets=progressionApplyTargets(exercise,recommendation);
-  const recommendationApplied = Boolean(
-    recommendation?.weight &&
-    !progressionTargets.length && remainingSets.some(set=>set.weightProvenance==='progression'&&Number(set.weight)===Number(recommendation.weight)),
-  );
+  const repIncrease=recommendation?.afterDeload?null:recommendation?.repIncrease;
+  const repTarget=exercise.sets[repIncrease?.setIndex];
+  const recommendationApplied = repIncrease
+    ? !repTarget?.completed && repTarget?.repsEntryMode==='progression' && repTarget.reps===repIncrease.to
+    : Boolean(recommendation?.weight && !progressionTargets.length && remainingSets.some(set=>set.weightProvenance==='progression'&&Number(set.weight)===Number(recommendation.weight)));
   const unit = weightUnit(state.profile.units);
   const totalSets = summary.total;
   const completionReady = summary.completed === totalSets;
@@ -7416,19 +7418,21 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
                       ))}
                     </div>
                   ))}
-                  {(warmupTips.length > 0 || warmup.rampUpSets.length > 0) && <AnimatedDetails className="warmup-tips" key={warmup.id}>
-                    <summary>Warm-up tips</summary>
-                    <p>Tap each step when done.</p>
-                    {warmupTips.map(item => <p className="warmup-general-guidance" key={item.id}>{item.guidance}</p>)}
-                    {warmup.rampUpSets.length > 0 && <p className="warmup-count-note">Warm-up sets don’t count toward working sets.</p>}
-                  </AnimatedDetails>}
-                  <button
-                    type="button"
-                    className={`warmup-exit ${warmupStatus.all ? "button primary warmup-finish" : "text-button"}`}
-                    onClick={exitWarmup}
-                  >
-                    {warmupStatus.action}
-                  </button>
+                  <div className="warmup-actions">
+                    <button
+                      type="button"
+                      className={warmupStatus.all ? "button primary warmup-exit warmup-finish" : "text-button warmup-exit"}
+                      onClick={exitWarmup}
+                    >
+                      {warmupStatus.action}
+                    </button>
+                    {(warmupTips.length > 0 || warmup.rampUpSets.length > 0) && <ProfileInformation key={warmup.id}
+                      label="About warm-up" title="Warm-up tips" Modal={ModalLayer} backgroundRef={screenRef}>
+                      <p>Tap a step to mark it complete.</p>
+                      {warmupTips.map(item => <p key={item.id}>{item.guidance}</p>)}
+                      {warmup.rampUpSets.length > 0 && <p>Warm-up sets don’t count toward working sets.</p>}
+                    </ProfileInformation>}
+                  </div>
                 </div>
               </Disclosure>
           </div>
@@ -7596,15 +7600,19 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
                 setTipsOptions({profileId: state.profile.id, sessionId: active.id});
               }}><OverflowIcon/></button>
             </div>
-            <p className="progression-action">{recommendationApplied?`${displayWeight(recommendation.weight,state.profile.units)} ${unit} is set for the selected working sets.`:progressionCopy.action}</p>
+            <p className="progression-action">
+              {repIncrease && (progressionTargets.length > 0 || recommendationApplied)
+                ? `Set ${repIncrease.setIndex + 1} · ${recommendationApplied ? repIncrease.to : `${repIncrease.from} → ${repIncrease.to}`} reps`
+                : recommendationApplied ? `${displayWeight(recommendation.weight,state.profile.units)} ${unit} is set for the selected working sets.` : progressionCopy.action}
+            </p>
             <ProgressionExplanation key={`${active.id}:${exercise.id}:${recommendation.title}`} presentation={progressionCopy}/>
           </div>
           {progressionTargets.length>0 && !recommendationApplied && (
             <div className="progression-apply-action">
             <Button
               className="compact"
-              aria-label={`Use ${displayWeight(recommendation.weight,state.profile.units)} ${unit} for ${progressionTargets.length} remaining ${progressionTargets.length===1?'set':'sets'}`}
-              data-workout-replaces={JSON.stringify({sets:progressionTargets.map(set=>set.id),fields:['weight']})}
+              aria-label={repIncrease ? `Use ${repIncrease.to} reps for set ${repIncrease.setIndex + 1}` : `Use ${displayWeight(recommendation.weight,state.profile.units)} ${unit} for ${progressionTargets.length} remaining ${progressionTargets.length===1?'set':'sets'}`}
+              data-workout-replaces={JSON.stringify({sets:progressionTargets.map(set=>set.id),fields:repIncrease?['reps']:['weight']})}
               onClick={event => {
                 const scope=workoutDraftScope(event.currentTarget);
                 try {
@@ -7614,13 +7622,13 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
                     return change.state;
                   });
                   setCombinedSaveError('');
-                  for (const input of screenRef.current?.querySelectorAll('[data-workout-draft]') || []) {
-                    if (ownsWorkoutDraft(input,scope)) input.dispatchEvent(new CustomEvent('rook-restore-draft'));
-                  }
                   if(result.changed){
+                    for (const input of screenRef.current?.querySelectorAll('[data-workout-draft]') || []) {
+                      if (ownsWorkoutDraft(input,scope)) input.dispatchEvent(new CustomEvent('rook-restore-draft'));
+                    }
                     const record=change.record;
-                    upNextUndo.show({message:`Updated ${change.count} ${change.count===1?'set':'sets'}`,valid:()=>canUndoWorkoutWeightChange(queueAction.latest.current,record),undo:()=>{
-                      try {return queueAction.commit(current=>undoWorkoutWeightChange(current,record)).changed;}
+                    upNextUndo.show({message:`Updated ${change.count} ${change.count===1?'set':'sets'}`,valid:()=>canUndoWorkoutSetChange(queueAction.latest.current,record),undo:()=>{
+                      try {return queueAction.commit(current=>undoWorkoutSetChange(current,record)).changed;}
                       catch(error){setCombinedSaveError(error.message);return false;}
                     }});
                   }
@@ -7629,7 +7637,7 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
             >
               USE
             </Button>
-            <small>{progressionTargets.length} {progressionTargets.length===1?'set':'sets'}</small>
+            {!repIncrease && <small>{progressionTargets.length} {progressionTargets.length===1?'set':'sets'}</small>}
             </div>
           )}
         </section>
@@ -12170,7 +12178,7 @@ export function Profile({ state, update, setDetail, setPage, onLogout, accountSy
         ].map(([id,title,summary])=><ExerciseNavigationButton data-profile-area={id} key={id} className="list-row" onClick={event=>openArea(id,event)}><span><span className="theme-title"><strong>{title}</strong>{id === 'display' && personalThemes.hasNewThemes && <ThemeNewBadge returning={personalThemes.themeNoticeReturning}/>}</span><small>{summary}</small></span><NavigationChevron/></ExerciseNavigationButton>)}
       </section>}
       {area === 'help' && <ProfileHelp/>}
-      {area === 'account' && <AccountSyncPanel sync={accountSync} displayName={p.name} Modal={ModalLayer} backgroundRef={profileRef} />}
+      {area === 'account' && <AccountSyncPanel sync={accountSync} displayName={p.name} Modal={ModalLayer} backgroundRef={profileRef} onBackup={() => setDetail('backup-rook')} />}
       {area === 'training' && <>
         <ExerciseNavigationButton className="list-row profile-group-end" onClick={()=>setDetail('saved-workouts')}><span><strong>Workouts</strong><small>{state.program?'Your plan and saved workouts':'Your reusable workouts'}</small></span><NavigationChevron/></ExerciseNavigationButton>
         <section className="planning-setup profile-settings-list">

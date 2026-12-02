@@ -160,25 +160,15 @@
   background: var(--rook-accent-soft);
   color: var(--rook-accent-text);
 }
-.workout-screen .warmup-count-note {
-  display: block;
-  margin: 6px 4px 9px;
-  color: var(--rook-muted, #8a8783);
-  font-size: 10px;
-  line-height: 1.4;
-}
+.workout-screen .warmup-actions { display:flex; align-items:center; gap:8px; margin-top:2px; }
 .workout-screen .warmup-exit {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: 46px;
   height: auto;
-  margin-top: 2px;
   font-size:14px;
 }
 .workout-screen .warmup-exit.text-button { padding:10px 8px; text-align:left; }
-.workout-screen .warmup-tips { margin-top:4px; }
-.workout-screen .warmup-tips > summary { min-height:44px; padding:12px 8px; color:var(--rook-secondary); cursor:pointer; font-size:14px; line-height:1.4; }
-.workout-screen .warmup-tips > summary::marker { color:var(--rook-accent-text); }
-.workout-screen .warmup-tips > p { margin:4px 8px 10px; color:var(--rook-secondary); font-size:14px; line-height:1.45; overflow-wrap:anywhere; }
 
 .workout-screen .exercise-heading {
   /* Keep the artwork footprint independent of title length. */
@@ -281,8 +271,6 @@
 .set-row.set-done .set-index-label b { color: #77736f; font-weight: 700; }
 .set-row.set-completing::after { content: ''; position: absolute; z-index: 0; top: 0; bottom: 0; left: 0; width: 38%; pointer-events: none; background: var(--rook-set-wash, rgba(31,107,76,.075)); animation: rook-set-complete-wash var(--rook-motion-state-long, 240ms) var(--rook-ease-standard, cubic-bezier(.2, 0, 0, 1)) both; }
 .set-row.set-completing > * { position: relative; z-index: 1; }
-.check { transition: transform var(--rook-motion-press-out, 120ms) var(--rook-ease-release, cubic-bezier(.2,.8,.2,1)), background-color var(--rook-motion-state, 200ms) var(--rook-ease-standard, cubic-bezier(.2,0,0,1)), border-color var(--rook-motion-state, 200ms) var(--rook-ease-standard, cubic-bezier(.2,0,0,1)), color var(--rook-motion-state, 200ms) var(--rook-ease-standard, cubic-bezier(.2,0,0,1)); }
-.check:not(:disabled):active { transform: scale(.96); transition-duration: var(--rook-motion-press-in, 80ms); }
 .check > span:not(.check-pending) { display: block; font-size: 17px; line-height: 1; transform-origin: center; }
 .set-row.set-completing .check > span:not(.check-pending) { animation: rook-check-commit 180ms var(--rook-ease-release, cubic-bezier(.2,.8,.2,1)) both; }
 .check-pending { width: 14px; height: 14px; display: block; margin: auto; border: 1.5px solid currentColor; border-radius: 50%; }
@@ -354,10 +342,8 @@
 .set-segment input::-webkit-inner-spin-button { appearance: none; }
 .set-segment > i { align-self: center; color: var(--rook-accent-text, #1f6b4c); font-size: 11px; font-style: normal; text-align: center; }
 
-.today-start-button { transition: transform 120ms cubic-bezier(.2, 0, 0, 1), background-color 150ms cubic-bezier(.2, 0, 0, 1); }
-.today-start-button:active { transform: scale(.985); }
 .exercise-heading-art-button { transition: transform 120ms cubic-bezier(.2, 0, 0, 1); }
-.exercise-heading-art-button:active { transform: scale(.97); }
+.exercise-heading-art-button:not(:disabled)[data-row-pressed] { transform: scale(.97); }
 
 @keyframes rook-set-complete-wash {
   from { opacity: 0; transform: translateX(-105%); }
@@ -500,8 +486,7 @@
     transform var(--rook-motion-press-out, 120ms) var(--rook-ease-release, cubic-bezier(.2,.8,.2,1)),
     background-color var(--rook-motion-state, 200ms) var(--rook-ease-standard, cubic-bezier(.2,0,0,1)),
     border-color var(--rook-motion-state, 200ms) var(--rook-ease-standard, cubic-bezier(.2,0,0,1)),
-    color var(--rook-motion-state, 200ms) var(--rook-ease-standard, cubic-bezier(.2,0,0,1)),
-    filter var(--rook-motion-press-out, 120ms) var(--rook-ease-standard, cubic-bezier(.2,0,0,1));
+    color var(--rook-motion-state, 200ms) var(--rook-ease-standard, cubic-bezier(.2,0,0,1));
 }
 .workout-next-completing { cursor: default; }
 .exercise-complete-check {
@@ -650,13 +635,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .set-row,
-  .today-start-button,
-  .exercise-heading-art-button { transition-duration: 80ms; }
-  .today-start-button:active,
-  .exercise-heading-art-button:active { transform: none; }
+  .set-row { transition-duration: 80ms; }
+  .exercise-heading-art-button { transition: none; }
+  .exercise-heading-art-button:not(:disabled)[data-row-pressed] { transform: none; }
   .set-row.set-completing::after { display: none; animation: none; }
-  .check:not(:disabled):active { transform: none; }
   .set-row.set-completing .check > span:not(.check-pending) { animation: rook-check-fade 100ms linear both; }
   .exercise-complete-check path { animation: none; stroke-dashoffset: 0; }
   .exercise-visual-layer { animation: rook-visual-backdrop-in 80ms linear both; }
@@ -980,7 +962,7 @@
   }
   .workout-screen button.warmup-check-row.just-checked > i { animation: rook-warmup-check 280ms cubic-bezier(.2,0,0,1); }
   .workout-screen .warmup-inline-progress.just-updated { animation: rook-warmup-count 240ms cubic-bezier(.2,0,0,1); }
-  .workout-screen .warmup-exit.warmup-finish { animation: rook-warmup-finish 240ms cubic-bezier(.2,0,0,1) 60ms both; }
+  .workout-screen .warmup-exit.warmup-finish { animation: rook-warmup-finish 240ms cubic-bezier(.2,0,0,1) 60ms backwards; }
   .workout-screen .warmup-summary-check.just-completed { display:inline-block; animation: rook-warmup-check 320ms cubic-bezier(.2,0,0,1) 120ms both; }
 }
 @keyframes rook-warmup-check {

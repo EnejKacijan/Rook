@@ -1,6 +1,7 @@
 import { hasOpenRepTarget, hasUnspecifiedRepTarget, loggingModeOf, setTypeOf } from './advancedLogging.js';
 export const TRAINING_BLOCK_SCHEMA_VERSION = 1;
 export const DEFAULT_TRAINING_BLOCK_WEEKS = 6;
+export const TRAINING_BLOCK_ARCHIVE_LIMIT = 24;
 
 const clone = (value) => structuredClone(value);
 const uid = (prefix) =>
@@ -176,7 +177,7 @@ export function normalizeTrainingBlocksState(state) {
     ? state.completedTrainingBlocks
     : [])
     .filter((block) => block?.id && Array.isArray(block.weeks))
-    .slice(-24)
+    .slice(-TRAINING_BLOCK_ARCHIVE_LIMIT)
     .map(clone);
   return state;
 }
@@ -322,7 +323,7 @@ export function advanceTrainingBlockAfterWorkout(state, session) {
   block.completedAt = session.completedAt || new Date().toISOString();
   if (!(state.completedTrainingBlocks || []).some((item) => item.id === block.id))
     (state.completedTrainingBlocks ||= []).push({ ...clone(block), program: clone(state.program) });
-  state.completedTrainingBlocks = state.completedTrainingBlocks.slice(-24);
+  state.completedTrainingBlocks = state.completedTrainingBlocks.slice(-TRAINING_BLOCK_ARCHIVE_LIMIT);
   return state;
 }
 

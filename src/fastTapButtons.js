@@ -1,19 +1,19 @@
 // Safari can still recognize double-tap zoom on touch-action: manipulation
-// controls (WebKit 319664). In an installed PWA, finish a short stepper tap
+// controls (WebKit 319664). In the installed app, finish short taps on fast controls
 // ourselves: cancel its browser default and send exactly one normal click.
 // Starts/moves stay passive so scrolling and intentional pinch keep ownership.
-const repeatButtons = '.stepper > button,.stepper-row-controls > button:not(.stepper-row-value)';
+const fastButtons = '.bottom-nav > button,.stepper > button,.stepper-row-controls > button:not(.stepper-row-value)';
 const unavailable = button => !button?.isConnected || button.matches(':disabled,[aria-disabled="true"]') ||
   button.closest('[inert],[hidden],[aria-hidden="true"]');
 
-export function bindStepperTouch(doc) {
+export function bindFastTapButtons(doc) {
   const win = doc.defaultView;
   let tap = null;
   const cancel = () => { tap = null; };
   const moved = point => Math.hypot(point.clientX - tap.x, point.clientY - tap.y) > 8;
   const start = event => {
     cancel();
-    const button = event.target?.closest?.(repeatButtons), point = event.touches[0];
+    const button = event.target?.closest?.(fastButtons), point = event.touches[0];
     if (event.defaultPrevented || event.touches.length !== 1 || unavailable(button)) return;
     tap = { button, id: point.identifier, x: point.clientX, y: point.clientY, at: win.performance.now() };
   };
@@ -33,7 +33,7 @@ export function bindStepperTouch(doc) {
     if (point.clientX < rect.left || point.clientX >= rect.right || point.clientY < rect.top || point.clientY >= rect.bottom) return;
     event.preventDefault();
     // A cancelled touchend suppresses the compatibility click. Reuse onClick
-    // for normalization, draft handling and persistence; never step on down.
+    // to keep navigation and logging behavior in their existing handlers.
     current.button.dispatchEvent(new win.MouseEvent('click', {
       bubbles: true, cancelable: true, detail: 1,
       clientX: point.clientX, clientY: point.clientY,

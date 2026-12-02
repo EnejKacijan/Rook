@@ -9,10 +9,5 @@
  opacity: var(--rook-press-opacity,.84);
   background-color: transparent;
 }
-:root button.exercise-row-feedback:not(:disabled):active {
-  /* Text-button navigation also opts out of its generic 0.97 CTA scale. */
-  transform: none;
-  filter: none;
-}
 /* The same static opacity treatment applies with Reduced Motion. Existing
    native :focus-visible rules remain owned by the keyboard focus system. */

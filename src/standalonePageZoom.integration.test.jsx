@@ -1,7 +1,7 @@
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ActiveWorkout, ExerciseVisualViewer, ModalLayer, PrivateWorkoutPhotoViewer, Profile, SheetHeader } from './App.jsx';
+import { ActiveWorkout, BottomNav, ExerciseVisualViewer, ModalLayer, PrivateWorkoutPhotoViewer, Profile, SheetHeader } from './App.jsx';
 import { WeekPager } from './WeekPager.jsx';
 import { MonthCalendar } from './MonthCalendar.jsx';
 import { PhotoComparisonViewer } from './PhotoComparisonViewer.jsx';
@@ -132,6 +132,22 @@ it.each(['locked', 'allowed'])('counts both rapid + taps in the real logger with
   standalone = false; act(() => window.dispatchEvent(new Event('pageshow')));
   touch(plus, 'touchstart'); expect(touch(plus, 'touchend').defaultPrevented).toBe(false);
   act(() => plus.click()); expect(input.value).toBe('15');
+});
+it.each(['locked', 'allowed'])('delivers both rapid taps on the active Today tab with page zoom %s', mode => {
+  if (mode === 'allowed') setStandalonePageZoomAllowed(true);
+  const retap = vi.fn(), setPage = vi.fn();
+  mount(<BottomNav page="today" setPage={setPage} onActiveTabRetap={retap} />);
+  const today = host.querySelector('[aria-current="page"] .nav-label');
+  for (let i = 0; i < 2; i++) {
+    expect(touch(today, 'touchstart').defaultPrevented).toBe(false);
+    advance(50); expect(touch(today, 'touchend').defaultPrevented).toBe(true); advance(50);
+  }
+  expect(retap.mock.calls).toEqual([['today'], ['today']]);
+  expect(setPage).not.toHaveBeenCalled();
+  const progress = host.querySelector('[aria-label="PROGRESS"]');
+  touch(progress, 'touchstart');
+  expect(touch(progress, 'touchend').defaultPrevented).toBe(true);
+  expect(setPage).toHaveBeenCalledExactlyOnceWith('progress');
 });
 it('keeps the real Display accessibility switch reversible, persisted and absent in browser mode', () => {
   const state = createReturningUserFixture(0);

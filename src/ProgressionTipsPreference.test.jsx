@@ -130,3 +130,39 @@ it('settings leave the running rest timer and workout start untouched',async()=>
   const before=structuredClone(current.activeWorkout);await settings();click(mode('Off'));await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});click(button('Back to workout'));await settle();
   expect(current.activeWorkout).toEqual(before);expect(current.activeWorkout.rest.endsAt).toBe(before.rest.endsAt);expect(current.activeWorkout.startedAt).toBe(before.startedAt);
 });
+
+function repSuggestionFixture() {
+  const state=fixture(),day=state.program.days[0],entry=day.exercises[0];
+  Object.assign(entry,{repMin:9,repMax:9});
+  state.workouts=state.workouts.slice(-1);
+  Object.assign(state.workouts[0].exercises[0],{repMin:9,repMax:9});
+  state.workouts[0].exercises[0].sets[1].reps=7;
+  state.activeWorkout=null;
+  state.activeWorkout=startWorkout(state,day);
+  return state;
+}
+
+it('keeps the previous 8/7 in the logger until Use adds one rep to the first set, and Undo restores 8/7',()=>{
+  const state=repSuggestionFixture(),before=structuredClone(state);mount(state);
+  const fields=()=>[...host.querySelectorAll('.sets .logger-reps input')].map(input=>input.value);
+  const use=()=>tip().querySelector('[aria-label="Use 9 reps for set 1"]');
+  expect(fields()).toEqual(['8','7']);expect(tip().textContent).toContain('Set 1 · 8 → 9 reps');
+  expect(saveState).not.toHaveBeenCalled();expect(current).toEqual(before);
+  click(use());expect(fields()).toEqual(['9','7']);
+  expect(current.activeWorkout.exercises[0].sets[0]).toMatchObject({reps:9,weight:40,completed:false});
+  expect(tip().textContent).toContain('Applied to this workout');expect(use()).toBeNull();
+  expect(saveState).toHaveBeenCalledOnce();
+  click(button('Undo'));expect(fields()).toEqual(['8','7']);expect(use()).toBeTruthy();
+  expect(current.activeWorkout.exercises).toEqual(before.activeWorkout.exercises);
+  expect(current.program).toEqual(before.program);expect(current.workouts).toEqual(before.workouts);
+});
+
+it.each(['completed','manual reps','different load','harder session'])('offers no rep Apply after %s',context=>{
+  const state=repSuggestionFixture(),set=state.activeWorkout.exercises[0].sets[0];
+  if(context==='completed')set.completed=true;
+  if(context==='manual reps')set.repsEntryMode='manual';
+  if(context==='different load')set.weight=42;
+  if(context==='harder session')state.workouts[0].sessionFeedback='harder';
+  mount(state);expect(tip()).not.toBeNull();expect(tip().querySelector('[data-workout-replaces]')).toBeNull();
+  expect(saveState).not.toHaveBeenCalled();
+});

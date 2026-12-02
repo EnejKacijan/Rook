@@ -144,7 +144,10 @@
 .year-nav-button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 52px; min-height: 52px; padding: 0; border: 1px solid var(--rook-border); border-radius: 26px; background: var(--rook-surface); color: var(--rook-text); }
 .year-nav-button.is-next { min-width: 124px; padding: 0 16px 0 22px; border-color: transparent; background: var(--rook-accent-fill); color: var(--rook-on-accent-fill); font-size: .8125rem; font-weight: 750; letter-spacing: .08em; }
 .year-nav-button.is-next:not(:has(svg)) { padding: 0 22px; }
-.year-nav-button:not(:disabled):active { transform: scale(.97); }
+@media (prefers-reduced-motion: no-preference) {
+  .year-nav-button { transition: transform var(--rook-motion-press-out) var(--rook-ease-standard); }
+  .year-nav-button:not(:disabled)[data-row-pressed] { transform: scale(.97); transition-duration: var(--rook-motion-press-in); }
+}
 .year-nav-button:disabled { opacity: .35; }
 
 /* All year stats: a calm list. */

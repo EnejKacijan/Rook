@@ -4,7 +4,7 @@ import {nextWorkoutAdvice} from './nextWorkoutAdvice.js';
 import {selectProgressionRows} from './progressionOverview.js';
 import {createReturningUserFixture} from './demoFixture.js';
 import {prepareProgressionApply,progressionApplyTargets} from './progressionApply.js';
-import {canUndoWorkoutWeightChange,undoWorkoutWeightChange} from './workoutWeightChanges.js';
+import {canUndoWorkoutSetChange,undoWorkoutSetChange} from './workoutWeightChanges.js';
 
 const e={id:'bench-slot',exerciseId:'barbell-bench-press',repMin:6,repMax:10,targetRir:2,defaultIncrement:1};
 const w=(reps=[10,10,10],loads=[40,40,40],day=1)=>({id:`session-${day}`,completedAt:`2026-10-${String(day).padStart(2,'0')}T12:00:00Z`,exercises:[{...e,sets:reps.map((reps,i)=>({id:`s-${i}`,weight:loads[i],reps,rir:2,completed:true,planned:true}))}]});
@@ -64,8 +64,8 @@ it('apply preserves manual, backoff, logged and special sets; a changed suggesti
   expect(progressionApplyTargets(exercise,advice)).toHaveLength(1);
   const before=structuredClone(state),result=prepareProgressionApply(state,{sessionId:state.activeWorkout.id,exerciseId:exercise.id,advice,units:state.profile.units});
   expect(result.count).toBe(1);expect(result.state.activeWorkout.exercises[0].sets.map(s=>s.weight)).toEqual([41,42,35]);
-  expect(canUndoWorkoutWeightChange(result.state,result.record)).toBe(true);
-  expect(undoWorkoutWeightChange(result.state,result.record).activeWorkout.exercises).toEqual(before.activeWorkout.exercises);
+  expect(canUndoWorkoutSetChange(result.state,result.record)).toBe(true);
+  expect(undoWorkoutSetChange(result.state,result.record).activeWorkout.exercises).toEqual(before.activeWorkout.exercises);
   expect(state).toEqual(before);
   const changed=structuredClone(state);changed.workouts[1].sessionFeedback='harder';
   expect(()=>prepareProgressionApply(changed,{sessionId:state.activeWorkout.id,exerciseId:exercise.id,advice,units:state.profile.units})).toThrow('suggestion changed');

@@ -1,11 +1,29 @@
-import {useId} from 'react';
+import {useEffect,useId,useRef} from 'react';
 import {createPortal} from 'react-dom';
+import {observeVisibleMotion} from './visibleMotion.js';
 import './streakMoments.css';
 
 // Decorative flame; the text carries the meaning.
 function StreakFlame() {
   const gradient=useId().replace(/:/g,'');
-  return <span className="streak-flame" aria-hidden="true">
+  const flameRef=useRef(null);
+  useEffect(() => {
+    const flame=flameRef.current;
+    const sheet=flame.closest('.streak-moment-sheet');
+    let stop=()=>{};
+    const observe=()=>{
+      stop();
+      flame.toggleAttribute('data-flame-paused', document.hidden);
+      if (document.hidden || flame.hasAttribute('data-flame-visible')) return;
+      stop=observeVisibleMotion([flame], () => {
+        if (!document.hidden) flame.setAttribute('data-flame-visible', '');
+      }, {after:[sheet]});
+    };
+    observe();
+    document.addEventListener('visibilitychange',observe);
+    return () => {stop();document.removeEventListener('visibilitychange',observe);};
+  }, []);
+  return <span ref={flameRef} className="streak-flame" aria-hidden="true">
     <span className="streak-flame-glow"/>
     <svg viewBox="0 0 96 120" focusable="false">
       <defs>
@@ -31,7 +49,7 @@ function MomentSheet({Modal,close,returnFocusRef,backgroundRef,children,labelled
   }</Modal>,document.body);
 }
 
-// First counted workout of a week: the flame and count rise once.
+// First counted workout of a week: show the streak celebration once.
 export function StreakGainMoment({Modal,gain,onClose,backgroundRef,returnFocusRef}) {
   const titleId=useId(),started=gain.previous===0;
   return <MomentSheet Modal={Modal} close={onClose} backgroundRef={backgroundRef} returnFocusRef={returnFocusRef} labelledBy={titleId}>{requestClose=><>

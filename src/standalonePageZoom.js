@@ -1,5 +1,5 @@
 import { rookPlatform } from './platform.js';
-import { bindStepperTouch } from './stepperTouch.js';
+import { bindFastTapButtons } from './fastTapButtons.js';
 
 // This is a device preference, not training data or an account entitlement.
 export const PAGE_ZOOM_PREFERENCE = 'rook-allow-page-zoom';
@@ -50,7 +50,7 @@ export function bindStandalonePageZoom(win = globalThis.window, platform = rookP
   if (!html) return () => {};
   const previous = html.getAttribute('data-rook-page-zoom');
   const previousStandalone = html.getAttribute('data-rook-standalone');
-  let listening = false, origin = null, releaseStepperTouch = null;
+  let listening = false, origin = null, releaseFastTapButtons = null;
   const element = target => target?.nodeType === 1 ? target : target?.parentElement;
   const start = event => {
     if (event.touches.length === 1 || !origin) origin = element(event.target);
@@ -93,10 +93,9 @@ export function bindStandalonePageZoom(win = globalThis.window, platform = rookP
     const locked = mode === 'locked';
     const installed = mode !== 'browser';
     html.toggleAttribute('data-rook-standalone', installed);
-    // Repeated +/- taps are actions even when the user allows page pinch.
-    // Ordinary tabs and native containers keep their existing input behavior.
-    if (installed && !releaseStepperTouch) releaseStepperTouch = bindStepperTouch(doc);
-    else if (!installed && releaseStepperTouch) { releaseStepperTouch(); releaseStepperTouch = null; }
+    // Tab and stepper taps remain responsive regardless of the PWA zoom preference.
+    if (installed && !releaseFastTapButtons) releaseFastTapButtons = bindFastTapButtons(doc);
+    else if (!installed && releaseFastTapButtons) { releaseFastTapButtons(); releaseFastTapButtons = null; }
     if (locked) html.setAttribute('data-rook-page-zoom', 'locked');
     else html.removeAttribute('data-rook-page-zoom');
     if (locked && !listening) {
@@ -109,7 +108,7 @@ export function bindStandalonePageZoom(win = globalThis.window, platform = rookP
   update();
   return () => {
     releasePreference(); detach();
-    releaseStepperTouch?.();
+    releaseFastTapButtons?.();
     if (previous === null) html.removeAttribute('data-rook-page-zoom');
     else html.setAttribute('data-rook-page-zoom', previous);
     if (previousStandalone === null) html.removeAttribute('data-rook-standalone');

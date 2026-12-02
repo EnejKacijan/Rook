@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {useDurableAction} from './useDurableAction.js';
 import {useTransientSnackbar} from './TransientSnackbar.jsx';
-import {prepareWorkoutWeightChange,canUndoWorkoutWeightChange,undoWorkoutWeightChange} from './workoutWeightChanges.js';
+import {prepareWorkoutWeightChange,canUndoWorkoutSetChange,undoWorkoutSetChange} from './workoutWeightChanges.js';
 
 export function useWorkoutWeightChanges(state,update,screenRef){
   const {commit,latest}=useDurableAction(state,update),record=useRef(null),[error,setError]=useState('');
@@ -39,10 +39,10 @@ export function useWorkoutWeightChanges(state,update,screenRef){
       if(result.changed&&prepared.propagated){
         const operation=prepared.record;
         notice.show({message:`Updated ${prepared.propagated+1} sets`,undoScope:JSON.stringify({sets:operation.patches.map(change=>change.setId),fields:['weight']}),
-          valid:()=>record.current===operation&&canUndoWorkoutWeightChange(latest.current,operation),
+          valid:()=>record.current===operation&&canUndoWorkoutSetChange(latest.current,operation),
           undo:()=>{
             try{
-              const undone=commit(current=>undoWorkoutWeightChange(current,operation));
+              const undone=commit(current=>undoWorkoutSetChange(current,operation));
               if(undone.changed)for(const input of screenRef.current?.querySelectorAll('[data-workout-field="weight"] [data-workout-draft]')||[]){
                 if(operation.patches.some(change=>change.setId===input.closest('[data-set-id]').dataset.setId))input.dispatchEvent(new CustomEvent('rook-restore-draft'));
               }

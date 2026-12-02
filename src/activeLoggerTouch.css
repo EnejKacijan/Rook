@@ -10,21 +10,23 @@
  --logger-load-ratio:146fr; --logger-reps-ratio:128fr; --logger-load-hit:44px; --logger-reps-hit:44px;
  --logger-end-gap:12px;
  display:grid; align-items:center; gap:0;
- grid-template-columns:[index] var(--logger-index) var(--logger-start-gap) [load] minmax(0,var(--logger-load-ratio)) var(--logger-metric-gap) [reps] minmax(0,var(--logger-reps-ratio)) var(--logger-end-gap) [done] var(--logger-done);
+ --logger-split-grid:"load load reps reps" "index . rir done" / minmax(0,1.15fr) minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr);
+ grid-template:var(--logger-grid, "index . load . reps . done" / var(--logger-index) var(--logger-start-gap) minmax(0,var(--logger-load-ratio)) var(--logger-metric-gap) minmax(0,var(--logger-reps-ratio)) var(--logger-end-gap) var(--logger-done));
  padding:0; border:0; margin:0 0 4px; min-width:0;
 }
 .workout-screen .sets :is(.set-row,.set-labels).with-rir {
- --logger-load-ratio:124fr; --logger-reps-ratio:108fr; --logger-load-hit:40px; --logger-reps-hit:38px;
- grid-template-columns:[index] var(--logger-index) var(--logger-start-gap) [load] minmax(0,var(--logger-load-ratio)) var(--logger-metric-gap) [reps] minmax(0,var(--logger-reps-ratio)) var(--logger-rir-gap) [rir] var(--logger-rir) var(--logger-done-gap) [done] var(--logger-done);
+ --logger-load-ratio:134fr; --logger-reps-ratio:98fr; --logger-load-hit:40px; --logger-reps-hit:38px;
+ --logger-metric-gap:6px; --logger-rir-gap:4px;
+ grid-template:var(--logger-grid, "index . load . reps . rir . done" / var(--logger-index) var(--logger-start-gap) minmax(0,var(--logger-load-ratio)) var(--logger-metric-gap) minmax(0,var(--logger-reps-ratio)) var(--logger-rir-gap) var(--logger-rir) var(--logger-done-gap) var(--logger-done));
 }
 .workout-screen .sets .set-row { min-height:var(--logger-height); border-radius:12px; box-shadow:none; }
-.workout-screen .sets :is(.set-row,.set-labels) > * { grid-row:1; min-width:0; }
-.workout-screen .sets :is(.set-index-label,.extra-set-label),.workout-screen .sets .set-labels > span:first-child { grid-column:index; }
-.workout-screen .sets .set-row > :is(.set-index-label,.extra-set-label) { width:100%; min-height:var(--logger-height); justify-content:center; padding:0; }
-.workout-screen .sets :is(.logger-load,.set-load-context,.set-load-heading) { grid-column:load; }
-.workout-screen .sets :is(.logger-reps,.set-reps-heading) { grid-column:reps; }
-.workout-screen .sets :is(.rir-trigger,.set-label-help) { grid-column:rir; }
-.workout-screen .sets :is(.check,.set-done-heading) { grid-column:done; }
+.workout-screen .sets :is(.set-row,.set-labels) > * { min-width:0; }
+.workout-screen .sets .set-row > :is(.set-index-label,.extra-set-label) { grid-area:index; width:min(100%,max(44px,var(--logger-index))); justify-self:start; min-height:var(--logger-height); justify-content:center; padding:0; }
+.workout-screen .sets :is(.logger-load,.set-load-context,.set-load-heading) { grid-area:load; }
+.workout-screen .sets :is(.logger-reps,.set-reps-heading) { grid-area:reps; }
+.workout-screen .sets :is(.rir-trigger,.set-label-help) { grid-area:rir; justify-self:end; max-width:var(--logger-rir); }
+.workout-screen .sets .set-row > .check { grid-area:done; justify-self:end; max-width:var(--logger-done); }
+.workout-screen .sets .set-labels > :is(span:first-child,.set-done-heading) { display:none; }
 .workout-screen .sets .set-labels { min-height:24px; align-items:center; }
 .workout-screen .sets .set-labels > span { padding:0; height:24px; display:flex; align-items:center; justify-content:center; color:var(--rook-secondary); }
 .workout-screen .sets .set-labels .logger-column-label,
@@ -61,7 +63,7 @@
 .workout-screen .sets .rir-face { width:100%; max-width:42px; height:32px; border-radius:8px; display:flex; align-items:center; justify-content:center; gap:3px; background:var(--logger-tool-fill); pointer-events:none; }
 .workout-screen .rir-value { line-height:1; }
 .workout-screen .rir-chevron { position:static; width:9px; height:9px; fill:none; stroke:currentColor; stroke-width:1.4; pointer-events:none; }
-.workout-screen .sets .set-row > .check { grid-column:done; grid-row:1; width:100%; height:var(--logger-height); min-width:0; margin:0; padding:0; border-radius:11px; display:flex; align-items:center; justify-content:center; }
+.workout-screen .sets .set-row > .check { width:100%; height:var(--logger-height); min-width:0; margin:0; padding:0; border-radius:11px; display:flex; align-items:center; justify-content:center; }
 .workout-screen .sets .set-row > .check::after { content:none; }
 .workout-screen .sets .check-mark { display:flex; align-items:center; justify-content:center; width:var(--logger-check-face); height:var(--logger-check-face); border-radius:11px; background:transparent; box-shadow:inset 0 0 0 1px var(--rook-border); color:var(--rook-secondary); }
 .workout-screen .sets .check-mark svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
@@ -102,6 +104,7 @@
 .workout-screen .sets input[aria-invalid="true"] { box-shadow:inset 0 -2px var(--rook-error-text,var(--rook-accent)); }
 .workout-screen .sets .set-load-heading { position:relative; }
 .workout-screen .sets .set-load-heading .plate-calculator-entry { position:absolute; right:0; margin:0; }
+.workout-screen .sets .set-label-help { width:var(--logger-rir); margin-top:var(--logger-rir-heading-gap,0px); }
 .workout-screen .sets .set-label-help > .help-popover { position:relative; display:block; width:100%; padding:0; height:24px; }
 .workout-screen .sets .set-label-help .help-heading-trigger { position:absolute; width:44px; height:44px; min-width:44px; min-height:44px; left:50%; top:50%; transform:translate(-50%,-50%); display:flex; justify-content:center; gap:5px; border-radius:8px; }
 .workout-screen .sets .help-heading-trigger .help-popover-term { line-height:var(--logger-label-line); font-size:var(--logger-label-size); font-weight:var(--logger-label-weight); letter-spacing:var(--logger-label-track); }
@@ -109,18 +112,18 @@
 /* Keep the existing 44px help target above, never over the first row. */
 .workout-screen .sets .set-labels { margin-bottom:10px; }
 /* Single-metric exercises reclaim the unused load column. */
-.workout-screen .sets :is(.set-row,.set-labels).no-load { --logger-reps-hit:44px; grid-template-columns:[index] var(--logger-index) var(--logger-start-gap) [reps] minmax(0,1fr) var(--logger-end-gap) [done] var(--logger-done); }
-.workout-screen .sets :is(.set-row,.set-labels).no-load.with-rir { grid-template-columns:[index] var(--logger-index) var(--logger-start-gap) [reps] minmax(0,1fr) var(--logger-rir-gap) [rir] var(--logger-rir) var(--logger-done-gap) [done] var(--logger-done); }
+.workout-screen .sets :is(.set-row,.set-labels).no-load { --logger-reps-hit:44px; grid-template:"index . reps . done" / var(--logger-index) var(--logger-start-gap) minmax(0,1fr) var(--logger-end-gap) var(--logger-done); }
+.workout-screen .sets :is(.set-row,.set-labels).no-load.with-rir { grid-template:"index . reps . rir . done" / var(--logger-index) var(--logger-start-gap) minmax(0,1fr) var(--logger-rir-gap) var(--logger-rir) var(--logger-done-gap) var(--logger-done); }
 /* Owner-approved exception: preserve independent L/R steppers on their own line. */
-.workout-screen .sets :is(.set-row,.set-labels).per-side { --logger-load-hit:44px; --logger-reps-hit:44px; grid-template-columns:[index] var(--logger-index) var(--logger-start-gap) [load] minmax(0,1fr) var(--logger-end-gap) [done] var(--logger-done); }
-.workout-screen .sets :is(.set-row,.set-labels).per-side.with-rir { grid-template-columns:[index] var(--logger-index) var(--logger-start-gap) [load] minmax(0,1fr) var(--logger-rir-gap) [rir] var(--logger-rir) var(--logger-done-gap) [done] var(--logger-done); }
-.workout-screen .sets .set-row.per-side { grid-template-rows:var(--logger-height) auto; }
+.workout-screen .sets :is(.set-row,.set-labels).per-side { --logger-load-hit:44px; --logger-reps-hit:44px; grid-template:"index . load . done" / var(--logger-index) var(--logger-start-gap) minmax(0,1fr) var(--logger-end-gap) var(--logger-done); }
+.workout-screen .sets :is(.set-row,.set-labels).per-side.with-rir { grid-template:"index . load . rir . done" / var(--logger-index) var(--logger-start-gap) minmax(0,1fr) var(--logger-rir-gap) var(--logger-rir) var(--logger-done-gap) var(--logger-done); }
+.workout-screen .sets .set-row.per-side { grid-template-rows:var(--logger-height); }
 .workout-screen .sets .unilateral-reps { grid-column:1/-1; grid-row:2; gap:4px 8px; padding:4px 8px; margin-bottom:4px; border-top:1px solid var(--rook-border); }
 .workout-screen .sets .unilateral-side { gap:2px; }
 .workout-screen .sets .set-labels.per-side > .set-reps-heading { display:none; }
 @container logger-sets (min-width:396px) {
  .workout-screen .sets :is(.set-row,.set-labels) { --logger-index:22px; --logger-height:max(54px,3.375rem); --logger-tile:32px; --logger-metric-gap:14px; --logger-done-gap:8px; --logger-rir:44px; --logger-done:48px; --logger-check-face:40px; }
- .workout-screen .sets :is(.set-row,.set-labels).with-rir { --logger-load-ratio:140fr; --logger-reps-ratio:118fr; --logger-load-hit:44px; --logger-reps-hit:40px; }
+ .workout-screen .sets :is(.set-row,.set-labels).with-rir { --logger-load-ratio:150fr; --logger-reps-ratio:108fr; --logger-load-hit:44px; --logger-reps-hit:40px; }
  .workout-screen .sets .rir-face { height:34px; }
 }
 @media (max-width:359px) { .workout-screen { padding-inline:calc(8px + env(safe-area-inset-left)) calc(8px + env(safe-area-inset-right)); } }
@@ -130,19 +133,21 @@
  .workout-screen .sets .rir-face { width:34px; height:30px; }
  .workout-screen .sets :is(.set-row,.set-labels):is(.no-load,.per-side) { --logger-load-hit:44px; --logger-reps-hit:44px; }
 }
-/* Mobile columns stay stable when rest-timer padding makes the page scroll. */
-/* Preserve the existing accessibility reflow for enlarged text. At the normal
-   16px text size the threshold is still 288px, below all 320/390/430 layouts.
-   Reserve more value space as text grows, instead of shrinking +100/decimals. */
-@container logger-sets (width < calc(22em - 64px)) {
- .workout-screen .sets :is(.set-row,.set-labels):not(.no-load):not(.per-side) { grid-template-columns:repeat(4,minmax(0,1fr)); column-gap:4px; }
- .workout-screen .sets :is(.set-row,.set-labels):not(.no-load):not(.per-side) > :is(.logger-load,.set-load-context,.set-load-heading) { grid-column:1/3; grid-row:1; }
- .workout-screen .sets :is(.set-row,.set-labels):not(.no-load):not(.per-side) > :is(.logger-reps,.set-reps-heading) { grid-column:3/5; grid-row:1; }
- .workout-screen .sets .set-row:not(.no-load):not(.per-side) > :is(.set-index-label,.extra-set-label) { grid-column:1; grid-row:2; width:44px; justify-self:start; }
- .workout-screen .sets .set-row:not(.no-load):not(.per-side) > .rir-trigger { grid-column:3; grid-row:2; width:44px; justify-self:end; }
- .workout-screen .sets .set-row:not(.no-load):not(.per-side) > .check { grid-column:4; grid-row:2; width:44px; justify-self:end; }
- .workout-screen .sets .set-labels:not(.no-load):not(.per-side) > :is(span:first-child,.set-done-heading) { display:none; }
- .workout-screen .sets .set-labels:not(.no-load):not(.per-side) > .set-label-help { grid-column:3; grid-row:2; justify-self:end; width:44px; margin-top:12px; }
+/* Reuse the two-line row for narrow screens and for longer values.
+   The entire exercise reflows together so its headings stay aligned. */
+.workout-screen .sets:has(:is(.logger-load,.logger-reps)[data-wide-value]) :is(.set-row,.set-labels):not(.no-load,.per-side) {
+ --logger-grid:var(--logger-split-grid); --logger-rir-heading-gap:12px;
+}
+@container logger-sets (width < calc(23em - 2px)) {
+ .workout-screen .sets :is(.set-row,.set-labels):not(.no-load,.per-side) {
+  --logger-grid:var(--logger-split-grid); --logger-rir-heading-gap:12px;
+ }
+}
+
+@container logger-sets (width < calc(20em - 64px)) {
+ .workout-screen .sets :is(.set-row,.set-labels):not(.no-load,.per-side) {
+  --logger-split-grid:"load load load load" "reps reps reps reps" "index . rir done" / minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);
+ }
 }
 
 .workout-screen .up-next button { align-items:baseline; }
@@ -180,7 +185,7 @@
 }
 @container logger-sets (min-width:336px) {
  .workout-screen .sets :is(.set-row,.set-labels):not(.with-rir):not(.no-load):not(.per-side) {
-  --logger-load-ratio:1fr; --logger-reps-ratio:1fr;
+  --logger-load-ratio:1.12fr; --logger-reps-ratio:1fr;
  }
 }
 @container logger-sets (max-width:335px) {

@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { syncEntities } from './accountSyncModel.js';
 import { readAccountSyncLedger, recordAccountSyncDeleteIntent } from './accountSyncOutbox.js';
 import { syncAccountOnce } from './accountSyncCoordinator.js';
+import { PLAN_HISTORY_RECENT_LIMIT } from './planHistory.js';
+import { TRAINING_BLOCK_ARCHIVE_LIMIT } from './trainingBlocks.js';
 
 class MemoryStorage {
   values = new Map();
@@ -207,5 +209,32 @@ describe('local-first account sync passes', () => {
     expect((await run(b, base, cloud, { generation: 2, commitRemote: async value => { merged = value; return true; } })).category).toBe('remote-applied');
     expect(merged.workouts).toEqual([]);
     expect(cloud.records.get('workouts:"w1"').deleted).toBe(true);
+  });
+});
+
+describe('bounded history sync', () => {
+  it.each([
+    ['planVersions', PLAN_HISTORY_RECENT_LIMIT + 1, 'timestamp'],
+    ['completedTrainingBlocks', TRAINING_BLOCK_ARCHIVE_LIMIT, 'completedAt'],
+  ])('keeps an evicted %s record in the cloud while uploading a newer local entry', async (domain, limit, dateField) => {
+    const current = state();
+    current[domain] = Array.from({length: limit + 1}, (_, index) => ({
+      id: 'archive-' + index,
+      [dateField]: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+      ...(domain === 'planVersions' ? {source: index === 0 ? 'Initial plan' : 'Manual edit'} : {weeks: []}),
+    }));
+    const first = {...current, [domain]:current[domain].slice(0, limit)};
+    const next = {...current, [domain]:current[domain].filter((_, index) => index !== (domain === 'planVersions' ? 1 : 0))};
+    const evicted = domain + ':' + JSON.stringify(domain === 'planVersions' ? 'archive-1' : 'archive-0');
+    const storage = new MemoryStorage(), cloud = fakeCloud();
+    expect((await run(storage, first, cloud)).state).toBe('synced');
+    const savedArchive = structuredClone(cloud.records.get(evicted));
+    expect((await run(storage, next, cloud, {generation: 2})).state).toBe('synced');
+    expect(cloud.records.get(evicted)).toEqual(savedArchive);
+    expect(cloud.records.get(domain + ':' + JSON.stringify('archive-' + limit)).deleted).toBe(false);
+    expect(readAccountSyncLedger(storage, 'profile-a')).toMatchObject({pending: [], missingIntent: []});
+    expect((await run(storage, next, cloud, {generation: 2})).state).toBe('synced');
+    cloud.records.set(evicted, {...savedArchive, revision: savedArchive.revision + 1});
+    expect((await run(storage, next, cloud, {generation: 2})).category).toBe('concurrent-entity-change');
   });
 });

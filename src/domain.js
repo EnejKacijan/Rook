@@ -9351,6 +9351,11 @@ export function startWorkout(state, template) {
         templatePrescription:reusableExerciseDefinition(base,{prescribed:true}),
         sets: definition.sets.map((set, index) => {
           const candidatePreviousSet = completedPreviousSets[index];
+          // A new working set starts from the last comparable reps, even if
+          // the plan adds a set or changes its prescribed load.
+          const priorRepSet = candidatePreviousSet ?? completedPreviousSets.at(-1);
+          const previousReps = setTypeOf(priorRepSet) === setTypeOf(set) && Number.isFinite(priorRepSet?.reps) && priorRepSet.reps > 0
+            ? priorRepSet.reps : null;
           const previousSet =
             candidatePreviousSet &&
             setTypeOf(candidatePreviousSet) === setTypeOf(set) &&
@@ -9373,7 +9378,7 @@ export function startWorkout(state, template) {
                 : Number(weight) > 0
                   ? set.weightProvenance || "explicit-plan"
                   : null,
-            reps: recovered ? set.reps ?? (hasOpenRepTarget(base)||hasUnspecifiedRepTarget(base) ? null : base.repMin) : hasOpenRepTarget(base)||hasUnspecifiedRepTarget(base) ? null : reviewedStart != null || isDeloadWorkout(template) ? base.repMin : previousSet?.reps ?? base.repMin,
+            reps: recovered ? set.reps ?? (hasOpenRepTarget(base)||hasUnspecifiedRepTarget(base) ? null : base.repMin) : hasOpenRepTarget(base)||hasUnspecifiedRepTarget(base) ? null : reviewedStart != null || isDeloadWorkout(template) ? base.repMin : previousReps ?? base.repMin,
             rir: null,
           };
         }),
@@ -9905,16 +9910,27 @@ export function progressionFor(exercise, history, profile = null, state=null) {
           "At least four comparable complete exposures across two weeks show no rep or load gain. Review recovery or use a small exercise adjustment.",
       };
   }
-  if (!timed && (loadRequirement !== "required" || latest.hasLoad))
-    return latest.nearTarget ? {
+  if (!timed && (loadRequirement !== "required" || latest.hasLoad)) {
+    const recentReps = latest.completed.map(set => Number(effectiveSetReps(latest.item, set)));
+    // One small step at the same load can still be useful when a later set
+    // missed by two reps, so long as the chosen set is already near target.
+    const ordinal = recentReps.findIndex(reps => reps >= min - 1 && reps < max);
+    const candidate = requested?.[ordinal];
+    const repIncrease = candidate && loggingModeOf(exercise) !== "per_side" && recentReps.every(reps => reps >= min - 2)
+      ? {setIndex:exercise.sets.indexOf(candidate), from:recentReps[ordinal], to:recentReps[ordinal] + 1,
+         load:loadRequirement !== "none" && Number(latest.completed[ordinal].weight) > 0 ? Number(latest.completed[ordinal].weight) : null}
+      : null;
+    return latest.nearTarget || repIncrease ? {
       type: "hold",
       title: "Build reps first",
       detail: `Keep the ${sameSetup}. Aim for one more rep on a set below ${max}${exercise.targetRir !== null && exercise.targetRir !== undefined ? ", within your target effort" : ""}.`,
+      ...(repIncrease && {repIncrease}),
     } : {
       type: "hold",
       title: sameSetup === "same variation" ? "Repeat this variation" : "Repeat this load",
       detail: `Keep the ${sameSetup}${exercise.targetRir !== null && exercise.targetRir !== undefined ? " and stay within your target effort" : ""}. Recheck after another session.`,
     };
+  }
   return null;
 }
 export function workoutSetSummary(workout) {

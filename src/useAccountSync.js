@@ -186,7 +186,19 @@ export function useAccountSync({ state, update, persistenceFailed }) {
     const storage = globalThis.localStorage;
     let closed = false, running = false, rerun = false, timer = null, failures = 0, authUnsubscribe = null;
     let adapter = null, uid = null, newlyCreatedAnonymous = false, identityPromise = null;
-    const show = result => { if (!closed) setSync(current => ({ ...result, locked: current.locked, linked: clientRef.current?.auth.currentUser ? !clientRef.current.auth.currentUser.isAnonymous : false, email: clientRef.current?.auth.currentUser?.email || null })); };
+    const show = result => {
+      if (closed) return;
+      const user = clientRef.current?.auth.currentUser;
+      const profileId = latest.current.state.profile.id;
+      let lastSuccessAt = result.lastSuccessAt;
+      if (!lastSuccessAt && user?.uid && ['offline', 'needs-attention', 'auth-unavailable'].includes(result.state)) {
+        try {
+          const ledger = readAccountSyncLedger(storage, profileId);
+          if (ledger?.accountUid === user.uid) lastSuccessAt = ledger.lastSuccessAt;
+        } catch { /* The issue status is still useful if the ledger cannot be read. */ }
+      }
+      setSync(current => ({ ...result, lastSuccessAt, locked: current.locked, linked: Boolean(user && !user.isAnonymous), email: user?.email || null }));
+    };
     const schedule = (delay = INITIAL_DEBOUNCE_MS) => {
       if (closed) return;
       clearTimeout(timer);
@@ -345,7 +357,14 @@ export function useAccountSync({ state, update, persistenceFailed }) {
     !persistenceFailed && !sync.locked && canAddGoogleAccountPassword(accountUser) &&
     readAccountSyncLedger(globalThis.localStorage,state.profile.id)?.accountUid===accountUser.uid &&
     globalThis.localStorage.getItem(ACCOUNT_SIGNED_OUT_KEY)!=='true' && globalThis.localStorage.getItem(PROFILE_SWITCHING_KEY)!=='true');}catch{/* Fail closed. */}
-  return { ...sync, providerName: hasGoogle&&hasPassword?'Google & Email':accountProviderName(linkedProvider), hasPassword, canAddPassword, addPassword, confirmPasswordAccount,
+  const retrySync = sync.linked && !sync.locked && state.profile.onboardingComplete && scheduleRef.current
+    ? () => {
+        if (accountActions.current.busy || !scheduleRef.current) return;
+        setSync(current => ({ ...current, state: 'syncing' }));
+        scheduleRef.current(0);
+      }
+    : undefined;
+  return { ...sync, retrySync, providerName: hasGoogle&&hasPassword?'Google & Email':accountProviderName(linkedProvider), hasPassword, canAddPassword, addPassword, confirmPasswordAccount,
     emailVerified:accountUser?.emailVerified===true, providers: availableAccountProviders(),
     accountCreatedAt:sync.linked && !accountUser?.isAnonymous ? accountUser?.metadata?.creationTime || null : null,
     enabled: safelyConfigured(), separate, canSecure, secureWithGoogle, secureWithProvider, signOutAccount, signInToThisDevice, signInWithAnotherAccount,

@@ -3,6 +3,7 @@
 .account-sync-panel .account-sync-identity { margin: 14px 0 3px; font-weight: 650; overflow-wrap: anywhere; }
 .account-sync-panel .account-sync-status { margin: 0; color: var(--rook-muted); }
 .account-sync-summary { margin-bottom: 16px; }
+.account-sync-recovery-actions { display: grid; gap: 8px; margin-bottom: 16px; }
 .account-sync-status-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
 .account-sync-status-line > .account-sync-status { min-width: 0; overflow-wrap: anywhere; }
 .account-sync-summary > small { display: block; margin-top: 4px; color: var(--rook-muted); font-size: 12px; line-height: 1.45; }

@@ -160,3 +160,18 @@ describe('account sign-out choices', () => {
     expect(document.body.textContent).toContain('This device has saved training data');
   });
 });
+
+it('shows a private sync issue code with working retry and local backup actions', async () => {
+  const retrySync=vi.fn(), onBackup=vi.fn();
+  render(<AccountSyncPanel Modal={Modal} onBackup={onBackup} sync={{
+    state:'needs-attention', linked:true, category:'delete-intent-missing', retrySync,
+    email:'owner@example.test', lastSuccessAt:'2026-10-11T12:00:00Z',
+  }}/>);
+  await click(button('Retry sync'));expect(retrySync).toHaveBeenCalledOnce();
+  await click(button('Back up ROOK'));expect(onBackup).toHaveBeenCalledOnce();
+  await click(document.querySelector('[aria-label="Sync information"]'));
+  const details=document.querySelector('[role="dialog"]');
+  expect(details.querySelector('code').textContent).toBe('delete-intent-missing');
+  expect(details.textContent).toContain(new Date('2026-10-11T12:00:00Z').toLocaleString());
+  expect(details.textContent).not.toContain('owner@example.test');
+});
