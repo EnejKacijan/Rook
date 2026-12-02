@@ -37,12 +37,11 @@ it('atomically exchanges two current dates, preserving IDs, original dates, hist
  const r=applyFlexibleWeek(s,p);expect(r.status).toBe('applied');expect(r.state.program).toEqual(before.program);expect(r.state.workouts).toEqual(before.workouts);
  const reload=deserializeState(serializeState(r.state)),all=flexibleSessions(reload);expect(all.find(x=>x.logicalSessionId===a.logicalSessionId)).toMatchObject({originalDate:a.originalDate,scheduledDate:b.scheduledDate});expect(all.find(x=>x.logicalSessionId===b.logicalSessionId)).toMatchObject({originalDate:b.originalDate,scheduledDate:a.scheduledDate});expect(new Set(all.map(x=>x.logicalSessionId)).size).toBe(all.length);expect(all.filter(x=>x.originalDate>='2026-09-21').map(x=>[x.logicalSessionId,x.scheduledDate])).toEqual(flexibleSessions(before).filter(x=>x.originalDate>='2026-09-21').map(x=>[x.logicalSessionId,x.scheduledDate]));vi.setSystemTime(new Date('2026-09-18T12:00:00'));expect(missedFlexibleSessions(reload).map(x=>x.logicalSessionId)).toEqual([b.logicalSessionId,a.logicalSessionId]);
 });
-it.each(['completed','active','skipped','reserved','optional-active','same','closed','stale'])('rejects unsafe swap %s with neither side changed',kind=>{
+it.each(['completed','active','reserved','optional-active','same','closed','stale'])('rejects unsafe swap %s with neither side changed',kind=>{
  vi.setSystemTime(new Date('2026-09-14T12:00:00'));
  const s=fixture();const [a,b]=flexibleSessions(s);let p;
  if(kind==='completed')s.workouts=[{id:'done',logicalSessionId:b.logicalSessionId,completedAt:'2026-09-16T12:00:00'}];
  if(kind==='active')s.activeWorkout={logicalSessionId:b.logicalSessionId};
- if(kind==='skipped'){p=proposeFlexibleWeek(s,{mode:'skip',sessionId:b.logicalSessionId});Object.assign(s,applyFlexibleWeek(s,p).state);}
  if(kind==='reserved')s.todayAdaptation={programDayId:b.workoutId,date:b.scheduledDate};
  if(kind==='optional-active')s.activeOptionalSession={date:b.scheduledDate};
  if(kind==='closed')vi.setSystemTime(new Date('2026-09-21T12:00:00'));

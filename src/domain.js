@@ -9351,11 +9351,13 @@ export function startWorkout(state, template) {
         templatePrescription:reusableExerciseDefinition(base,{prescribed:true}),
         sets: definition.sets.map((set, index) => {
           const candidatePreviousSet = completedPreviousSets[index];
-          // A new working set starts from the last comparable reps, even if
-          // the plan adds a set or changes its prescribed load.
-          const priorRepSet = candidatePreviousSet ?? completedPreviousSets.at(-1);
-          const previousReps = setTypeOf(priorRepSet) === setTypeOf(set) && Number.isFinite(priorRepSet?.reps) && priorRepSet.reps > 0
-            ? priorRepSet.reps : null;
+          // Keep the logged count, even if the plan changes the load. When
+          // there is no corresponding set, history may lower the default.
+          // Today-only adjustments have already previewed their defaults.
+          const priorRepSet = candidatePreviousSet ?? (template.todayOnlyAdjustment ? null : completedPreviousSets.at(-1));
+          const loggedReps = Number(priorRepSet?.reps);
+          const compatibleReps = setTypeOf(priorRepSet) === setTypeOf(set) && Number.isFinite(loggedReps) && loggedReps > 0;
+          const previousReps = !compatibleReps ? null : candidatePreviousSet ? loggedReps : Math.min(base.repMin, loggedReps);
           const previousSet =
             candidatePreviousSet &&
             setTypeOf(candidatePreviousSet) === setTypeOf(set) &&

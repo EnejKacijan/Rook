@@ -11,6 +11,7 @@ export const equivalents=[
   ['Incline Bench Press (Dumbbell)','incline-dumbbell-press'],['DB Incline Press','incline-dumbbell-press'],
   ['Bicep Curl (Cable)','cable-curl'],['Cable Biceps Curl','cable-curl'],['Biceps Curls (Dumbbells)','dumbbell-curl'],
   ['Triceps Pressdown','cable-triceps-pressdown'],['Triceps Rope Pushdown','cable-triceps-pressdown'],
+  ['Single Arm Triceps Pushdown (Cable)','single-arm-cable-triceps-pressdown'],
   ['Pull Up','pull-up'],['Pull Up (Weighted)','wg-weighted-pull-up'],['Chin Up (Weighted)','wg-weighted-chin-up'],
   ['Seated Leg Curl (Machine)','seated-leg-curl'],['Single Leg Extensions','single-leg-leg-extension'],
   ['Single Leg Press (Machine)','single-leg-leg-press'],['Single Arm Cable Row','single-arm-cable-row'],
@@ -34,7 +35,7 @@ describe('deterministic historical matcher',()=>{
   it.each(['  LATERAL   RAISE (MACHINE) ','Lateral-Raise: Machine','machine lateral raises'])('case / punctuation / equipment order: %s',name=>{
     expect(matchHistoricalExercise(name).exerciseId).toBe('machine-lateral-raise');
   });
-  it.each(['Recumbent Bike','Ring Dips','Bicep Curl (Suspension)','Single Arm Triceps Pushdown (Cable)',
+  it.each(['Recumbent Bike','Ring Dips','Bicep Curl (Suspension)',
     'Kettlebell Goblet Squat','Overhead Press (Smith Machine)','Incline Chest Fly (Dumbbell)',
     'Triceps Extension (Cable)','Dumbbell Row','Seated Cable Row - Bar Wide Grip','Warm Up','Stretching'])('does not auto-approve unsupported/ambiguous %s',name=>{
     expect(matchHistoricalExercise(name).exerciseId).toBeNull();

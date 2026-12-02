@@ -69,6 +69,6 @@ describe('Primary action depth', () => {
   const css = readFileSync('src/theme.css', 'utf8');
   it('lifts only enabled primary actions and flattens the pressed state', () => {
     expect(css).toMatch(/\.button\.primary:not\(:disabled\) \{\s*box-shadow:[^}]*var\(--rook-accent-shadow\)/);
-    expect(css).toContain('.button.primary:not(:disabled):active { box-shadow: none; }');
+    expect(css).toContain('.button.primary:not(:disabled)[data-row-pressed] { box-shadow: none; }');
   });
 });

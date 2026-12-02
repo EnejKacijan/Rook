@@ -36,11 +36,12 @@ it('retains explicit bodyweight null and compatible added-load startup represent
  prior.sets[0].weight=null;expect(startWorkout(state,template).exercises[0].sets[0]).toMatchObject({weight:null,reps:6});
 });
 
-it.each([false,true])('keeps logged 8/7 reps and repeats 7 for a third set (changed load %s)',changedLoad=>{
+it.each([[false,false],[true,false],[false,true]])('keeps 8/7 and fills a third set with 7 (changed load %s, incomplete %s)',(changedLoad,incomplete)=>{
  const state=createReturningUserFixture(0),template=state.program.days[0],entry=template.exercises[0];
  Object.assign(entry,{repMin:9,repMax:9,sets:[0,1,2].map(index=>({id:'target-'+index,weight:changedLoad&&index===0?22.5:20,reps:9}))});
  const previous={...structuredClone(entry),templatePrescription:{sets:[{weight:20},{weight:20}]},
    sets:[8,7].map((reps,index)=>({id:'prior-'+index,weight:20,reps,completed:true}))};
+ if(incomplete) previous.sets.push({id:'unfinished',weight:100,reps:15,completed:false});
  state.workouts=[{id:'prior',programDayId:template.id,completedAt:'2026-10-12T12:00:00Z',exercises:[previous]}];
  const before=structuredClone(state),sets=startWorkout(state,template).exercises[0].sets;
  expect(sets.map(set=>set.reps)).toEqual([8,7,7]);
