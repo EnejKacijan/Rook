@@ -75,7 +75,7 @@ describe('indexed workout history', () => {
     const reopenedWorkout = readStartupState(reopened).state.workouts.at(-1);
     expect(reopenedWorkout.id).toBe(added.id);
     expect(reopenedWorkout.exercises[0].sets[0].reps).toBe(23);
-    await vi.waitFor(() => expect(rows.size).toBe(state.workouts.length + 1));
+    expect(rows.size).toBe(state.workouts.length + 1);
     expect(saveState(saved, {storage:reopened})).toBe(true);
     expect(archive(reopened).pending).toEqual([]);
     const snapshot = readLocalSyncSnapshot(reopened, hydrateStoredState);

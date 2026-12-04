@@ -158,7 +158,9 @@ export async function prepareIndexedHistory(storage, primary, recovery, { open =
   for (const root of [isIndexedCheckpoint(recovery) ? readRecoveryRoot(recovery) : null, primary]) {
     try {
       const pending = await prime(repo, root);
-      if (pending) flushIndexedWorkouts(storage, pending, isCurrent);
+      // Replay the committed journal before startup normalization can
+      // replace its reference with a different version of the same workout.
+      if (pending?.size) await runLocked(() => isCurrent() && commitRecords(repo, pending));
     } catch { /* The actual root reader verifies complete history or enters recovery. */ }
   }
   return true;
