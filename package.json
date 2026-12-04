@@ -76,6 +76,7 @@
     "qa:session-feedback": "node scripts/session-feedback-qa.mjs",
     "qa:custom-exercises": "node scripts/custom-exercises-qa.mjs",
     "qa:history-import": "node scripts/historical-workout-import-qa.mjs",
+    "qa:workout-history-indexed": "node scripts/workout-history-indexed-qa.mjs",
     "qa:advanced-logging": "node scripts/advanced-logging-qa.mjs",
     "qa:rest-notifications": "node scripts/rest-notifications-qa.mjs",
     "qa:onboarding-restrictions": "node scripts/onboarding-restrictions-qa.mjs",

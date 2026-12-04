@@ -1,3 +1,6 @@
+import { buildIndexedPrimary, clearIndexedHistory, flushIndexedWorkouts, indexedHistoryAvailable, isIndexedCheckpoint,
+  isIndexedPrimary, makeIndexedCheckpoint, prepareIndexedHistory, readIndexedCheckpoint, readIndexedPrimary,
+  stageIndexedWorkouts } from './workoutHistoryPersistence.js';
 import {STREAK_PRESENTATION_KEY} from './trainingStreak.js';
 import { gzipSync, gunzipSync, strToU8, strFromU8 } from 'fflate';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -15,6 +18,8 @@ export const JOURNAL_KEY = 'rook-restore-journal-v1';
 export const MAX_RECOVERY_CHARS = 524288;
 const MAX_RAW_BYTES = 16 * 1024 * 1024;
 const CHECKPOINT_INTERVAL = 60000;
+const COMPACT_PRIMARY_AT = 1024 * 1024;
+const COMPACT_PRIMARY_PREFIX = 'rook-gzip-v1:';
 const LEGACY_EVIDENCE_KEYS = ['lift-funnel-events-v1','lift-funnel-once-v1'];
 const build = typeof __ROOK_BUILD_ID__ === 'undefined' ? 'development' : __ROOK_BUILD_ID__;
 const version = typeof __ROOK_APP_VERSION__ === 'undefined' ? '1.0.0' : __ROOK_APP_VERSION__;
@@ -93,7 +98,7 @@ export function assertHydrationCurrent(startup, storage = globalThis.localStorag
 
 export function isPersistedReplacement(raw, storage = globalThis.localStorage) {
   const session = sessions.get(storage);
-  return session?.replacement === true && session.raw === raw && storage.getItem(PRIMARY_KEY) === raw;
+  return session?.replacement === true && (session.serialized ?? session.raw) === raw && storage.getItem(PRIMARY_KEY) === session.raw;
 }
 
 function parseMeta(raw) {
@@ -146,13 +151,81 @@ function hasLegacyUseEvidence(storage) {
   return false;
 }
 
-function encodeCheckpoint(raw, state, generation) {
+function packJson(raw, level = 1) {
   const bytes = strToU8(raw);
-  if (bytes.length > MAX_RAW_BYTES) fail('recovery-too-large');
-  const compressed = gzipSync(bytes, { level: 1, mtime: 0 });
+  if (bytes.length > MAX_RAW_BYTES) return null;
+  const compressed = gzipSync(bytes, { level, mtime: 0 });
   let binary = '';
   for (let i = 0; i < compressed.length; i += 8192) binary += String.fromCharCode(...compressed.subarray(i, i + 8192));
-  const envelope = JSON.stringify({ version: 1, schemaVersion: JSON.parse(raw).schemaVersion, generation, createdAt: stamp(), encoding: 'gzip-base64', bytes: bytes.length, checksum: hash(bytes), payload: btoa(binary) });
+  return { bytes: bytes.length, checksum: hash(bytes), payload: btoa(binary) };
+}
+
+function unpackJson(envelope, errorCode) {
+  const { bytes: length, checksum, payload } = envelope;
+  if (!Number.isSafeInteger(length) || length < 1 || length > MAX_RAW_BYTES || typeof payload !== 'string') fail(errorCode);
+  const packed = Uint8Array.from(atob(payload), c => c.charCodeAt(0));
+  if (packed.length < 18 || new DataView(packed.buffer).getUint32(packed.length - 4, true) !== length) fail(errorCode);
+  const bytes = gunzipSync(packed, { out: new Uint8Array(length) });
+  if (hash(bytes) !== checksum) fail(errorCode);
+  return strFromU8(bytes);
+}
+
+const compactPrimary = stored => stored?.startsWith(COMPACT_PRIMARY_PREFIX);
+function encodeStoredPrimary(raw) {
+  const packed = packJson(raw);
+  if (!packed) return raw;
+  const stored = COMPACT_PRIMARY_PREFIX + JSON.stringify(packed);
+  return stored.length < raw.length ? stored : raw;
+}
+
+export function decodeStoredPrimary(stored, storage = globalThis.localStorage) {
+  if (isIndexedPrimary(stored)) return JSON.stringify(readIndexedPrimary(stored, storage));
+  if (!compactPrimary(stored)) return stored;
+  try {
+    return unpackJson(JSON.parse(stored.slice(COMPACT_PRIMARY_PREFIX.length)), 'primary-invalid');
+  } catch { fail('primary-invalid'); }
+}
+
+export function portableStoredPrimary(stored, storage) {
+  return isIndexedPrimary(stored) ? encodeStoredPrimary(decodeStoredPrimary(stored, storage)) : stored;
+}
+
+export async function initializeWorkoutHistory(storage, hydrate, options) {
+  const primary = storage.getItem(PRIMARY_KEY);
+  const metadata = storage.getItem(INSTALL_META_KEY);
+  const recovery = storage.getItem(RECOVERY_KEY);
+  const isCurrent = () => storage.getItem(PRIMARY_KEY) === primary && storage.getItem(RECOVERY_KEY) === recovery &&
+    !parseMeta(storage.getItem(INSTALL_META_KEY))?.deletePending;
+  if (!await prepareIndexedHistory(storage, primary, recovery, { ...options, isCurrent }) || !primary || isIndexedPrimary(primary)) return;
+  // Legacy bytes remain authoritative until every historical row is durable.
+  if (readLocalState(storage, hydrate).status !== 'ready') return;
+  const state = JSON.parse(decodeStoredPrimary(primary, storage));
+  if (!state.workouts?.length) return;
+  await stageIndexedWorkouts(storage, state.workouts, { isCurrent });
+  const archive = buildIndexedPrimary(storage, state, primary);
+  if (archive.pending.size || storage.getItem(PRIMARY_KEY) !== primary || storage.getItem(INSTALL_META_KEY) !== metadata ||
+      storage.getItem(JOURNAL_KEY) !== null || parseMeta(metadata)?.deletePending) return;
+  storage.setItem(PRIMARY_KEY, archive.raw);
+  if (storage.getItem(PRIMARY_KEY) !== archive.raw) fail('write-verification-failed');
+}
+
+function checkpointForPrimary(primary, generation, storage) {
+  if (isIndexedPrimary(primary)) {
+    readIndexedPrimary(primary, storage);
+    return makeIndexedCheckpoint(primary, generation, stamp());
+  }
+  const raw = decodeStoredPrimary(primary, storage);
+  return encodeCheckpoint(raw, JSON.parse(raw).schemaVersion, generation);
+}
+
+function encodeCheckpoint(raw, schemaVersion, generation) {
+  const pack = level => {
+    const packed = packJson(raw, level);
+    if (!packed) fail('recovery-too-large');
+    return JSON.stringify({ version: 1, schemaVersion, generation, createdAt: stamp(), encoding: 'gzip-base64', ...packed });
+  };
+  let envelope = pack(1);
+  if (envelope.length > MAX_RECOVERY_CHARS) envelope = pack(6);
   if (envelope.length > MAX_RECOVERY_CHARS) fail('recovery-too-large');
   return envelope;
 }
@@ -161,14 +234,15 @@ export function readRecovery(storage, hydrate) {
   const raw = storage.getItem(RECOVERY_KEY);
   if (raw === null) return null;
   try {
+    if (isIndexedCheckpoint(raw)) {
+      const { primary, generation, createdAt } = readIndexedCheckpoint(raw);
+      const value = decodeStoredPrimary(primary, storage);
+      return { raw: value, state: decode(value, hydrate), generation, createdAt };
+    }
     if (raw.length > MAX_RECOVERY_CHARS) fail('recovery-invalid');
     const e = JSON.parse(raw);
-    if (e.version !== 1 || e.encoding !== 'gzip-base64' || !Number.isSafeInteger(e.generation) || e.generation < 0 || !Number.isSafeInteger(e.bytes) || e.bytes < 1 || e.bytes > MAX_RAW_BYTES || !Number.isFinite(Date.parse(e.createdAt))) fail('recovery-invalid');
-    const packed = Uint8Array.from(atob(e.payload), c => c.charCodeAt(0));
-    if (packed.length < 18 || new DataView(packed.buffer).getUint32(packed.length - 4, true) !== e.bytes) fail('recovery-invalid');
-    const bytes = gunzipSync(packed, { out: new Uint8Array(e.bytes) });
-    if (hash(bytes) !== e.checksum) fail('recovery-invalid');
-    const value = strFromU8(bytes), state = decode(value, hydrate);
+    if (e.version !== 1 || e.encoding !== 'gzip-base64' || !Number.isSafeInteger(e.generation) || e.generation < 0 || !Number.isFinite(Date.parse(e.createdAt))) fail('recovery-invalid');
+    const value = unpackJson(e, 'recovery-invalid'), state = decode(value, hydrate);
     if (e.schemaVersion !== JSON.parse(value).schemaVersion) fail('recovery-invalid');
     return { raw: value, state, generation: e.generation, createdAt: e.createdAt };
   } catch { fail('recovery-invalid'); }
@@ -179,12 +253,12 @@ export function readRecovery(storage, hydrate) {
 export function checkpointCurrentLocalState(storage = globalThis.localStorage, hydrate) {
   const current = readLocalState(storage, hydrate);
   if (current.status !== 'ready') fail('checkpoint-source-unavailable');
-  const raw = storage.getItem(PRIMARY_KEY);
+  const primary = storage.getItem(PRIMARY_KEY);
   const generation = current.generation;
-  const envelope = encodeCheckpoint(raw, current.state, generation);
+  const envelope = checkpointForPrimary(primary, generation, storage);
   storage.setItem(RECOVERY_KEY, envelope);
   const verified = readRecovery(storage, hydrate);
-  if (verified?.raw !== raw || verified.generation !== generation) fail('checkpoint-verification-failed');
+  if (verified?.raw !== decodeStoredPrimary(primary, storage) || verified.generation !== generation) fail('checkpoint-verification-failed');
   return { generation, profileId: current.state.profile.id };
 }
 
@@ -195,7 +269,8 @@ export function readLocalState(storage, hydrate) {
     meta = parseMeta(storage.getItem(INSTALL_META_KEY));
     if (meta?.deletePending) fail('delete-incomplete');
     if (raw !== null) {
-      const state = decode(raw, hydrate);
+      const serialized = decodeStoredPrimary(raw, storage);
+      const state = decode(serialized, hydrate);
       if (!state.profile.onboardingComplete) {
         // Valid JSON is not proof of a new user. Preserve both copies when an
         // older/default writer has removed an established profile lifecycle.
@@ -204,8 +279,8 @@ export function readLocalState(storage, hydrate) {
         if (meta?.profileInitialized !== false) recovery = readRecovery(storage, hydrate);
         if (meta?.profileInitialized || recovery?.state.profile.onboardingComplete) fail('profile-reset-blocked');
       }
-      sessions.set(storage, { status: 'ready', raw, continuity: continuity(state), established: hasEstablishedData(state), planSignature: JSON.stringify([state.program,state.planVersions]), lastCheckpointAt: 0 });
-      remember('ready', { startupOutcome: 'ready', startupStage: 'ready', lastSuccessfulReadAt: stamp(), schemaVersion: state.schemaVersion, serializedChars: raw.length });
+      sessions.set(storage, { status: 'ready', raw, ...(raw !== serialized && { serialized }), continuity: continuity(state), established: hasEstablishedData(state), planSignature: JSON.stringify([state.program,state.planVersions]), lastCheckpointAt: 0 });
+      remember('ready', { startupOutcome: 'ready', startupStage: 'ready', lastSuccessfulReadAt: stamp(), schemaVersion: state.schemaVersion, serializedChars: serialized.length });
       return { status: 'ready', state, generation: meta?.generation || 0 };
     }
     recovery = readRecovery(storage, hydrate);
@@ -228,44 +303,65 @@ export function readLocalState(storage, hydrate) {
 // replace the writer's in-memory session or checkpoint cadence on every tap.
 export function readLocalSyncSnapshot(storage = globalThis.localStorage, hydrate) {
   const meta = parseMeta(storage.getItem(INSTALL_META_KEY));
-  const raw = storage.getItem(PRIMARY_KEY);
-  if (meta?.deletePending || storage.getItem(JOURNAL_KEY) !== null || raw === null) fail('sync-source-unavailable');
+  const storedRaw = storage.getItem(PRIMARY_KEY);
+  if (meta?.deletePending || storage.getItem(JOURNAL_KEY) !== null || storedRaw === null) fail('sync-source-unavailable');
+  const session = sessions.get(storage);
+  const raw = (session?.raw === storedRaw && session.serialized) || decodeStoredPrimary(storedRaw, storage);
   const state = decode(raw, hydrate);
   if (!state.profile?.id) fail('sync-profile-missing');
-  return { status: 'ready', state, generation: meta?.generation || 0, raw };
+  return { status: 'ready', state, generation: meta?.generation || 0, raw, storedRaw };
 }
 export function isLocalSyncSnapshotCurrent(snapshot, storage = globalThis.localStorage) {
   try {
     const meta = parseMeta(storage.getItem(INSTALL_META_KEY));
-    return !meta?.deletePending && storage.getItem(JOURNAL_KEY) === null && (meta?.generation || 0) === snapshot.generation && storage.getItem(PRIMARY_KEY) === snapshot.raw;
+    return !meta?.deletePending && storage.getItem(JOURNAL_KEY) === null && (meta?.generation || 0) === snapshot.generation && storage.getItem(PRIMARY_KEY) === snapshot.storedRaw;
   } catch { return false; }
 }
 
 function writeMeta(storage, meta) { storage.setItem(INSTALL_META_KEY, JSON.stringify(meta)); }
 
-export function persistLocalState(raw, { storage, hydrate, reason = 'user-change', replacement = false, preserveRecovery = false, expectedGeneration } = {}) {
+export function persistLocalState(source, { storage, hydrate, reason = 'user-change', replacement = false, preserveRecovery = false, expectedGeneration } = {}) {
+  let writeStage = 'validation';
   try {
     storage ??= globalThis.localStorage;
-    const parsed = JSON.parse(raw);
+    let raw = typeof source === 'string' ? source : undefined;
+    const parsed = raw === undefined ? source : JSON.parse(raw);
+    const json = () => raw ??= JSON.stringify(parsed);
     assertStateShape(parsed);
     if (replacement && !['backup-restore:user-confirmed','cloud-recovery:user-confirmed','profile-switch:user-confirmed','history-delete:user-confirmed','recovery-used'].includes(reason)) fail('replacement-intent-required');
     let meta;
     try { meta = parseMeta(storage.getItem(INSTALL_META_KEY)); } catch (error) { if (!replacement) throw error; }
     if (meta?.deletePending && !replacement) fail('delete-incomplete');
     if (!replacement && storage.getItem(JOURNAL_KEY) !== null) fail('restore-in-progress');
-    const prior = storage.getItem(PRIMARY_KEY), session = sessions.get(storage);
+    let prior = storage.getItem(PRIMARY_KEY);
+    const session = sessions.get(storage);
+    let priorJson;
+    const readPriorJson = () => priorJson ??= (session?.raw === prior && session?.serialized) || decodeStoredPrimary(prior, storage);
     // History deletion uses the same cross-store transaction, but its intent
     // permits removing that workout only, never replacing the owning profile.
-    if (replacement && reason === 'history-delete:user-confirmed') assertStateContinuity(decode(prior, hydrate), parsed);
+    if (replacement && reason === 'history-delete:user-confirmed') assertStateContinuity(decode(readPriorJson(), hydrate), parsed);
     if (!replacement && session?.status === 'error') fail('hydration-required');
     if (expectedGeneration !== undefined && expectedGeneration !== (meta?.generation || 0)) fail('state-changed');
     if (!replacement && session && session.raw !== prior) fail('state-changed');
     if (!replacement && prior === null && (meta?.everInitialized || storage.getItem(RECOVERY_KEY) !== null)) fail('primary-missing');
+    if (!replacement && isIndexedPrimary(prior) && !indexedHistoryAvailable(storage)) fail('history-store-unavailable');
     const planSignature = JSON.stringify([parsed.program,parsed.planVersions]);
-    if (!session || session.planSignature !== planSignature || replacement) decode(raw, hydrate);
+    if (!session || session.planSignature !== planSignature || replacement) decode(json(), hydrate);
+    let archive;
+    if (indexedHistoryAvailable(storage)) {
+      try { archive = buildIndexedPrimary(storage, parsed, replacement ? null : prior); }
+      catch (error) {
+        if (isIndexedPrimary(prior) || error?.code !== 'history-invalid') throw error;
+      }
+    }
+    // A failed legacy migration can keep using its existing format. Never
+    // put an unstaged historical dataset into the small workout journal.
+    if (!isIndexedPrimary(prior) && archive?.pending.size > 1) archive = null;
+    const stillCurrent = stored => !parseMeta(storage.getItem(INSTALL_META_KEY))?.deletePending && storage.getItem(PRIMARY_KEY) === stored;
+    const candidate = archive?.raw ?? json();
     // An initialized app cannot autosave a default state over established data.
     let previous;
-    if (prior !== null && prior !== raw && !replacement) {
+    if (prior !== null && prior !== candidate && !replacement) {
       if (!session) {
         const source = readLocalState(storage, hydrate);
         if (source.status !== 'ready') fail('hydration-required');
@@ -274,28 +370,63 @@ export function persistLocalState(raw, { storage, hydrate, reason = 'user-change
       assertContinuity(session?.continuity || continuity(previous), continuity(parsed));
     }
     if (!replacement && meta?.profileInitialized && !parsed.profile.onboardingComplete) fail('profile-reset-blocked');
-    if (prior === raw && meta?.everInitialized) { sessions.set(storage, { ...session, raw }); return true; }
+    if (meta?.everInitialized && (prior === candidate || !archive && session?.raw === prior && session?.serialized === candidate)) {
+      if (archive) flushIndexedWorkouts(storage, archive.pending, () => stillCurrent(candidate));
+      sessions.set(storage, { ...session, raw: prior });
+      return true;
+    }
     const generation = (meta?.generation || 0) + 1;
     // Do not announce first onboarding as committed before PRIMARY succeeds.
     // Explicit replacement may intentionally import an uninitialized profile.
     const profileInitialized = replacement ? Boolean(parsed.profile.onboardingComplete) : meta?.profileInitialized ?? session?.continuity?.initialized ?? previous?.profile?.onboardingComplete;
-    const nextMeta = { ...meta, version: 1, everInitialized: true, profileInitialized, generation, committedGeneration: meta?.committedGeneration ?? (meta?.writePending ? 0 : meta?.generation || 0), appVersion: version, build, schemaVersion: parsed.schemaVersion, serializedChars: raw.length, lastWriteReason: reason, writePending: true, deletePending: false };
-    // A tiny intent marker is committed before touching PRIMARY. If interrupted,
-    // a missing primary will be recovery, never a silent fresh installation.
-    writeMeta(storage, nextMeta);
+    const nextMeta = { ...meta, version: 1, everInitialized: true, profileInitialized, generation, committedGeneration: meta?.committedGeneration ?? (meta?.writePending ? 0 : meta?.generation || 0), appVersion: version, build, schemaVersion: parsed.schemaVersion, serializedChars: candidate.length, lastWriteReason: reason, writePending: true, deletePending: false };
+    // A full store can reject even the intent marker or checkpoint. Repack
+    // the same verified primary atomically before retrying those writes.
+    const writeBeforePrimary = write => {
+      try { write(); } catch (error) {
+        if (error?.name !== 'QuotaExceededError' || replacement || prior === null || compactPrimary(prior) || isIndexedPrimary(prior)) throw error;
+        const serialized = readPriorJson();
+        const packed = encodeStoredPrimary(serialized);
+        if (packed === prior) throw error;
+        if (storage.getItem(PRIMARY_KEY) !== prior) fail('state-changed');
+        storage.setItem(PRIMARY_KEY, packed);
+        if (storage.getItem(PRIMARY_KEY) !== packed) fail('write-verification-failed');
+        sessions.set(storage, { ...sessions.get(storage), raw: packed, serialized });
+        prior = packed;
+        write();
+      }
+    };
+    writeStage = 'metadata';
+    writeBeforePrimary(() => writeMeta(storage, nextMeta));
     let checkpointAt = session?.lastCheckpointAt || 0;
-    if (prior !== null && prior !== raw && !preserveRecovery && (!checkpointAt || Date.now() - checkpointAt >= CHECKPOINT_INTERVAL)) {
-      try { previous ||= decode(prior, hydrate); } catch (error) { if (!replacement) throw error; }
-      if (previous) {
-        storage.setItem(RECOVERY_KEY, encodeCheckpoint(prior, previous, nextMeta.committedGeneration));
+    if (prior !== null && !preserveRecovery && (!checkpointAt || Date.now() - checkpointAt >= CHECKPOINT_INTERVAL)) {
+      writeStage = 'checkpoint';
+      let checkpoint;
+      try {
+        if (!isIndexedPrimary(prior)) previous ||= decode(readPriorJson(), hydrate);
+        checkpoint = checkpointForPrimary(prior, nextMeta.committedGeneration, storage);
+      } catch (error) {
+        if (!replacement) throw error;
+      }
+      if (checkpoint) {
+        writeBeforePrimary(() => storage.setItem(RECOVERY_KEY, checkpoint));
         checkpointAt = Date.now();
       }
     }
-    storage.setItem(PRIMARY_KEY, raw); // Web Storage replaces a single value atomically.
-    if (storage.getItem(PRIMARY_KEY) !== raw) fail('write-verification-failed');
-    sessions.set(storage, { status: 'ready', raw, continuity: continuity(parsed), established: hasEstablishedData(parsed), planSignature, lastCheckpointAt: checkpointAt, replacement });
+    writeStage = 'primary';
+    let stored = !archive && (compactPrimary(prior) || candidate.length >= COMPACT_PRIMARY_AT) ? encodeStoredPrimary(candidate) : candidate;
+    try { storage.setItem(PRIMARY_KEY, stored); } catch (error) {
+      if (error?.name !== 'QuotaExceededError' || replacement || archive || stored !== candidate) throw error;
+      stored = encodeStoredPrimary(candidate);
+      if (stored === candidate) throw error;
+      storage.setItem(PRIMARY_KEY, stored);
+    }
+    if (storage.getItem(PRIMARY_KEY) !== stored) fail('write-verification-failed');
+    const serialized = archive ? replacement ? json() : null : stored !== candidate ? candidate : null;
+    sessions.set(storage, { status: 'ready', raw: stored, ...(serialized && { serialized }), continuity: continuity(parsed), established: hasEstablishedData(parsed), planSignature, lastCheckpointAt: checkpointAt, replacement });
+    if (archive) flushIndexedWorkouts(storage, archive.pending, () => stillCurrent(stored));
     const completed = { ...nextMeta, profileInitialized: Boolean(parsed.profile.onboardingComplete), committedGeneration: generation, writePending: false, lastSuccessfulWriteAt: stamp(), lastSuccessfulReadAt: lastDiagnostic.lastSuccessfulReadAt || meta?.lastSuccessfulReadAt || null, startupOutcome: lastDiagnostic.startupOutcome || meta?.startupOutcome || 'ready' };
-    remember('saved', { lastSuccessfulWriteAt: completed.lastSuccessfulWriteAt, generation, lastWriteReason: reason });
+    remember('saved', { writeStage: null, lastSuccessfulWriteAt: completed.lastSuccessfulWriteAt, generation, lastWriteReason: reason });
     // PRIMARY is already durable. Failure of optional final diagnostics must not
     // falsely report the successfully verified data write as lost.
     try { writeMeta(storage, completed); } catch { remember('saved-metadata-pending'); }
@@ -305,7 +436,7 @@ export function persistLocalState(raw, { storage, hydrate, reason = 'user-change
     return true;
   } catch (error) {
     if (storage && ['state-changed','primary-missing'].includes(error?.code)) sessions.set(storage, { ...sessions.get(storage), status: 'error' });
-    remember(error?.name === 'QuotaExceededError' ? 'quota-error' : error?.code || 'write-error');
+    remember(error?.name === 'QuotaExceededError' ? 'quota-error' : error?.code || 'write-error', { writeStage });
     return false;
   }
 }
@@ -339,6 +470,7 @@ async function deleteLocalStateLocked({ storage = globalThis.localStorage, clear
   const intent = { version: 1, generation: (meta?.generation || 0) + 1, everInitialized: true, deletePending: true, explicitDeleteAt: stamp(), lastWriteReason: reason, build, appVersion: version };
   writeMeta(storage, intent);
   await clearPhotos?.();
+  await clearIndexedHistory(storage, { required: isIndexedPrimary(storage.getItem(PRIMARY_KEY)) || isIndexedCheckpoint(storage.getItem(RECOVERY_KEY)) });
   for (const key of [PRIMARY_KEY, RECOVERY_KEY, JOURNAL_KEY, FIRST_RUN_ACCOUNT_CLAIM_KEY, STREAK_PRESENTATION_KEY, ...LEGACY_EVIDENCE_KEYS]) storage.removeItem(key);
   await clearProfiles?.(storage);
   writeMeta(storage, { ...intent, everInitialized: false, deletePending: false });
@@ -355,7 +487,7 @@ export function storageDiagnostics(storage) {
     for (const key of ['generation','committedGeneration','schemaVersion']) if (Number.isSafeInteger(stored[key])) meta[key] = stored[key];
     for (const key of ['everInitialized','profileInitialized','writePending','deletePending']) if (typeof stored[key] === 'boolean') meta[key] = stored[key];
     for (const key of ['lastSuccessfulWriteAt','lastSuccessfulReadAt','explicitDeleteAt']) if (typeof stored[key] === 'string' && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(stored[key])) meta[key] = stored[key];
-    if (['ready','empty','parse-error','schema-error','migration-error','primary-missing','recovery-used','explicitly-deleted'].includes(stored.startupOutcome)) meta.startupOutcome = stored.startupOutcome;
+    if (['ready','empty','parse-error','primary-invalid','history-invalid','history-missing','schema-error','migration-error','primary-missing','recovery-used','explicitly-deleted'].includes(stored.startupOutcome)) meta.startupOutcome = stored.startupOutcome;
     if (['granted','not-granted','unsupported','unavailable','requested'].includes(stored.persistentStorage?.result)) meta.persistentStorage = { result: stored.persistentStorage.result, requested: !!stored.persistentStorage.requestedAt };
     if (stored.storageEstimate) meta.storageEstimate = Object.fromEntries(['usage','quota'].map(key => [key,Number.isFinite(stored.storageEstimate[key])?stored.storageEstimate[key]:null]));
     primaryChars = storage.getItem(PRIMARY_KEY)?.length ?? 0;

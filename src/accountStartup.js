@@ -2,7 +2,8 @@ import { blankState, hydrateStoredState, saveState } from './domain.js';
 import { ACCOUNT_SYNC_SCHEMA, materializeCloudProfile } from './accountSyncModel.js';
 import { ACCOUNT_SYNC_LEDGER_KEY, ensureAccountSyncLedger } from './accountSyncOutbox.js';
 import { createFirebaseSyncAdapter, firebaseConfigured, getFirebaseSyncClient, resolveFirebaseIdentity } from './firebaseSyncClient.js';
-import { PRIMARY_KEY, RECOVERY_KEY, checkpointCurrentLocalState, hasEstablishedData, readLocalState, withStorageTransaction } from './localStateStorage.js';
+import { INSTALL_META_KEY, PRIMARY_KEY, RECOVERY_KEY, checkpointCurrentLocalState, hasEstablishedData, readLocalState, withStorageTransaction } from './localStateStorage.js';
+import { stageIndexedWorkouts } from './workoutHistoryPersistence.js';
 import { readProfileSlot } from './accountProfileSlots.js';
 import { activeProfileSlot } from './profileSlotKeys.js';
 import { clearFirstRunAccountClaim, readFirstRunAccountClaim } from './firstRunAccountClaim.js';
@@ -73,9 +74,24 @@ async function findMissingPrimaryRecovery(startup, { storage, configured, getCli
     if (fresh.profileId !== remote.profileId) throw new Error('Account data changed during recovery. No local data was replaced.');
     if (fresh.accountSchemaVersion !== ACCOUNT_SYNC_SCHEMA || !(fresh.entities instanceof Map) || [...fresh.entities.values()].some(record => record?.syncSchemaVersion !== ACCOUNT_SYNC_SCHEMA)) throw new Error('Cloud data needs review before recovery. No local data was replaced.');
     const restored = materializeCloudProfile(blankState(), fresh);
-    return withStorageTransaction(() => {
-      const current = readLocal(storage, hydrateStoredState);
-      if (client.auth.currentUser?.uid !== uid || current.status !== 'error' || current.code !== 'primary-missing' || storage.getItem(PRIMARY_KEY) !== null || storage.getItem(RECOVERY_KEY) !== null) throw new Error('Local data changed during recovery. No data was replaced.');
+    return withStorageTransaction(async () => {
+      const metadata = storage.getItem(INSTALL_META_KEY);
+      const ledger = storage.getItem(ACCOUNT_SYNC_LEDGER_KEY);
+      const assertRecoveryCurrent = () => {
+        const local = readLocal(storage, hydrateStoredState);
+        if (client.auth.currentUser?.uid !== uid || local.status !== 'error' || local.code !== 'primary-missing' ||
+            storage.getItem(PRIMARY_KEY) !== null || storage.getItem(RECOVERY_KEY) !== null ||
+            storage.getItem(INSTALL_META_KEY) !== metadata || storage.getItem(ACCOUNT_SYNC_LEDGER_KEY) !== ledger)
+          throw new Error('Local data changed during recovery. No data was replaced.');
+      };
+      if (ledger) {
+        const owner = JSON.parse(ledger);
+        if (owner?.accountUid !== uid || owner?.profileId !== fresh.profileId)
+          throw new Error('Account changed during recovery. No local data was replaced.');
+      }
+      assertRecoveryCurrent();
+      await stageIndexedWorkouts(storage, restored.workouts);
+      assertRecoveryCurrent();
       if (!save(restored, { storage, reason: 'cloud-recovery:user-confirmed', replacement: true })) throw new Error('Could not safely save restored account data.');
       ensureAccountSyncLedger(storage, restored.profile.id, { accountUid: uid });
       const verified = readLocal(storage, hydrateStoredState);
@@ -141,9 +157,10 @@ export async function resolveAccountStartup(startup, {
     } catch { return recovery('account-check-failed'); }
   }
   if (startup.status === 'ready' && hasEstablishedData(startup.state)) return recovery('inconsistent-local-profile');
-  let initialRaw;
+  let initialRaw, initialMetadata;
   try {
     initialRaw = storage.getItem(PRIMARY_KEY);
+    initialMetadata = storage.getItem(INSTALL_META_KEY);
     if (storage.getItem('rook-account-signed-out-v1') === 'true') return recovery('signed-out-account');
   }
   catch { return recovery('local-storage-unavailable'); }
@@ -172,14 +189,14 @@ export async function resolveAccountStartup(startup, {
       (startup.status === 'ready' && firstRunClaim.profileId !== startup.state.profile.id)))
     return recovery('account-identity-conflict');
   const current = readLocal(storage, hydrateStoredState);
-  if (storage.getItem(PRIMARY_KEY) !== initialRaw || current.status !== startup.status ||
+  if (storage.getItem(PRIMARY_KEY) !== initialRaw || storage.getItem(INSTALL_META_KEY) !== initialMetadata || current.status !== startup.status ||
       (current.status === 'ready' && (current.generation !== startup.generation || current.state.profile.id !== startup.state.profile.id))) return recovery('stale-local-check');
 
-  let ledger;
+  let ledger, ledgerRaw;
   try {
-    const raw = storage.getItem(ACCOUNT_SYNC_LEDGER_KEY);
-    if (raw !== null) {
-      ledger = JSON.parse(raw);
+    ledgerRaw = storage.getItem(ACCOUNT_SYNC_LEDGER_KEY);
+    if (ledgerRaw !== null) {
+      ledger = JSON.parse(ledgerRaw);
       if (!ledger || ledger.version !== 1 || !ledger.profileId || !ledger.accountUid) return recovery('account-identity-conflict');
       if (ledger.accountUid !== uid) return recovery('account-identity-conflict');
     }
@@ -225,16 +242,27 @@ export async function resolveAccountStartup(startup, {
   try {
     const base = startup.status === 'ready' ? current.state : blankState();
     const restored = materializeCloudProfile(base, remote);
-    if (startup.status === 'ready') checkpoint(storage, hydrateStoredState);
-    if (client.auth.currentUser?.uid !== uid) return recovery('stale-account-check', { cloudFound: true });
-    const beforeWrite = readLocal(storage, hydrateStoredState);
-    if (storage.getItem(PRIMARY_KEY) !== initialRaw || beforeWrite.status !== startup.status || (beforeWrite.status === 'ready' && beforeWrite.generation !== startup.generation)) return recovery('stale-local-check', { cloudFound: true });
-    if (!save(restored, { reason: 'cloud-recovery:verified-account', ...(startup.status === 'ready' && { expectedGeneration: startup.generation }) })) return recovery('cloud-restore-save-failed', { cloudFound: true });
-    ensureAccountSyncLedger(storage, restored.profile.id, { accountUid: uid });
-    if (firstRunClaim) clearFirstRunAccountClaim(storage, uid, firstRunClaim.profileId);
-    const verified = readLocal(storage, hydrateStoredState);
-    if (client.auth.currentUser?.uid !== uid) return recovery('stale-account-check', { cloudFound: true });
-    if (verified.status !== 'ready' || verified.state.profile.id !== remote.profileId || !verified.state.profile.onboardingComplete) return recovery('cloud-restore-verification-failed', { cloudFound: true });
-    return { ...verified, firstRunVerified: false, restoredFromCloud: true };
+    return await withStorageTransaction(async () => {
+      const localBeforeWrite = () => {
+        if (client.auth.currentUser?.uid !== uid) return 'stale-account-check';
+        const local = readLocal(storage, hydrateStoredState);
+        if (storage.getItem(PRIMARY_KEY) !== initialRaw || local.status !== startup.status ||
+            storage.getItem(INSTALL_META_KEY) !== initialMetadata || storage.getItem(ACCOUNT_SYNC_LEDGER_KEY) !== ledgerRaw ||
+            (startup.status === 'ready' && local.generation !== startup.generation)) return 'stale-local-check';
+      };
+      const staleBeforeStage = localBeforeWrite();
+      if (staleBeforeStage) return recovery(staleBeforeStage, { cloudFound: true });
+      await stageIndexedWorkouts(storage, restored.workouts);
+      const staleBeforeSave = localBeforeWrite();
+      if (staleBeforeSave) return recovery(staleBeforeSave, { cloudFound: true });
+      if (startup.status === 'ready') checkpoint(storage, hydrateStoredState);
+      if (!save(restored, { storage, reason: 'cloud-recovery:verified-account', ...(startup.status === 'ready' && { expectedGeneration: startup.generation }) })) return recovery('cloud-restore-save-failed', { cloudFound: true });
+      ensureAccountSyncLedger(storage, restored.profile.id, { accountUid: uid });
+      if (firstRunClaim) clearFirstRunAccountClaim(storage, uid, firstRunClaim.profileId);
+      const verified = readLocal(storage, hydrateStoredState);
+      if (client.auth.currentUser?.uid !== uid) return recovery('stale-account-check', { cloudFound: true });
+      if (verified.status !== 'ready' || verified.state.profile.id !== remote.profileId || !verified.state.profile.onboardingComplete) return recovery('cloud-restore-verification-failed', { cloudFound: true });
+      return { ...verified, firstRunVerified: false, restoredFromCloud: true };
+    });
   } catch (error) { return recovery(error?.code || 'cloud-restore-failed', { cloudFound: true }); }
 }

@@ -17,6 +17,7 @@ import {
   saveSerializedState,
 } from "./domain.js";
 import { inspectStorageProtection, withStorageTransaction } from './localStateStorage.js';
+import { stageIndexedWorkouts } from './workoutHistoryPersistence.js';
 import {
   getWorkoutPhoto,
   listWorkoutPhotoMetadata,
@@ -506,6 +507,7 @@ async function commitPreparedRestoreLocked(prepared, {
 } = {}) {
   // Validate again at the transaction boundary, including non-file callers.
   validateDurableState(prepared.state);
+  await stageIndexedWorkouts(storage, prepared.state.workouts ?? []);
   const journal = beginRestore(currentState, storage);
   const restoredState = serializeState(prepared.state);
   try {

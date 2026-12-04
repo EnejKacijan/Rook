@@ -4,12 +4,12 @@ import vm from 'node:vm';
 import {expect,it,vi} from 'vitest';
 const script=readFileSync(new URL('../public/sw.js',import.meta.url),'utf8');
 function worker({fetch=vi.fn(),cache={}}={}) {
-  const listeners={},caches={open:vi.fn(async()=>cache),keys:vi.fn(async()=>['rook-v11','rook-v12','unrelated-app','rook-recovery']),delete:vi.fn(async()=>true),match:vi.fn(async()=>new Response('previous offline shell'))};
+  const listeners={},caches={open:vi.fn(async()=>cache),keys:vi.fn(async()=>['rook-v12','rook-v13','unrelated-app','rook-recovery']),delete:vi.fn(async()=>true),match:vi.fn(async()=>new Response('previous offline shell'))};
   const self={location:{origin:'https://rook.test'},clients:{claim:vi.fn()},skipWaiting:vi.fn(),addEventListener:(name,fn)=>listeners[name]=fn};
   vm.runInNewContext(script,{self,caches,fetch,URL});return {listeners,caches,self};
 }
 it('activation deletes only owned obsolete shell caches and has no application-storage API',async()=>{
-  const {listeners,caches}=worker();let work;listeners.activate({waitUntil:p=>work=p});await work;expect(caches.delete.mock.calls).toEqual([['rook-v11']]);expect(script).not.toMatch(/localStorage|indexedDB|deleteDatabase/);
+  const {listeners,caches}=worker();let work;listeners.activate({waitUntil:p=>work=p});await work;expect(caches.delete.mock.calls).toEqual([['rook-v12']]);expect(script).not.toMatch(/localStorage|indexedDB|deleteDatabase/);
 });
 it('failed install asset fetch preserves the previously cached shell',async()=>{
   const cache={addAll:vi.fn(async()=>{throw Error('asset unavailable');}),put:vi.fn()},w=worker({cache,fetch:async()=>new Response('<script src="/assets/new.js"></script>')});let work;

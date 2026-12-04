@@ -83,9 +83,41 @@ it('autoscroll moves only the supplied list, stops away from its edge, and cance
  touch('touchmove',handle(3),200);const atMiddle=root.scrollTop;vi.advanceTimersByTime(200);expect(root.scrollTop).toBe(atMiddle);
  touch('touchend',handle(3),200);vi.advanceTimersByTime(200);expect(root.scrollTop).toBe(atMiddle);
 });
+it('coalesces move events and leaves unchanged rows and idle frames alone',()=>{
+ touch('touchstart',handle(1),175);vi.advanceTimersByTime(316);
+ const frames=vi.spyOn(window,'requestAnimationFrame');
+ const observer=new MutationObserver(()=>{});
+ const rows=[...root.children];
+ for(const row of rows)observer.observe(row,{attributes:true,attributeFilter:['class','style']});
+ try {
+  for(let i=1;i<=12;i++)touch('touchmove',handle(1),175+i);
+  expect(frames).toHaveBeenCalledOnce();
+  expect(preview.style.getPropertyValue('--reorder-drag-y')).toBe('0px');
+  vi.advanceTimersByTime(16);
+  expect(preview.style.getPropertyValue('--reorder-drag-y')).toBe('12px');
+  expect(observer.takeRecords()).toEqual([]);
+  expect(view).toHaveBeenCalledOnce();
+  vi.advanceTimersByTime(160);
+  expect(frames).toHaveBeenCalledOnce();
+  touch('touchmove',handle(1),240);vi.advanceTimersByTime(16);
+  expect(rows[2].style.transform).toBe('translate3d(0, -50px, 0)');
+  expect(rows[0].style.transform).toBe('');
+  expect(rows[3].style.transform).toBe('');
+  touch('touchcancel',handle(1),240);
+  expect(rows.every(row=>!row.style.transform)).toBe(true);
+ } finally {observer.disconnect();frames.mockRestore();}
+});
+it('uses the release position even when the last move has not been painted',()=>{
+ touch('touchstart',handle(0),125);vi.advanceTimersByTime(300);
+ touch('touchmove',handle(0),165);touch('touchend',handle(0),235);
+ expect(commit).toHaveBeenCalledOnce();
+ expect(commit.mock.calls[0][0]).toMatchObject({exerciseId:'b',targetIndex:2});
+ vi.advanceTimersByTime(100);
+ expect(root.querySelector('.reorder-live-source,.reorder-drop-before,.reorder-drop-after')).toBeNull();
+});
 it('reduced motion still follows touch and settles without positional animations',()=>{
  vi.stubGlobal('matchMedia',()=>({matches:true}));const animation=vi.fn();for(const row of root.children)row.animate=animation;
- touch('touchstart',handle(0),125);vi.advanceTimersByTime(300);touch('touchmove',handle(0),235);expect(preview.style.getPropertyValue('--reorder-drag-y')).toBe('110px');touch('touchend',handle(0),235);expect(commit).toHaveBeenCalledOnce();expect(animation).not.toHaveBeenCalled();
+ touch('touchstart',handle(0),125);vi.advanceTimersByTime(300);touch('touchmove',handle(0),235);vi.advanceTimersByTime(16);expect(preview.style.getPropertyValue('--reorder-drag-y')).toBe('110px');touch('touchend',handle(0),235);expect(commit).toHaveBeenCalledOnce();expect(animation).not.toHaveBeenCalled();
 });
 it('the release click is suppressed, and cleanup removes ownership',()=>{
  const clicked=vi.fn();root.addEventListener('click',clicked);
@@ -97,7 +129,7 @@ it('feedback follows locked mode and canonical slots, including hysteresis and b
  touch('touchstart',handle(3),275);expect(feedback.pickup).not.toHaveBeenCalled();
  vi.advanceTimersByTime(300);touch('touchmove',handle(3),263);expect(feedback.pickup).toHaveBeenCalledOnce();expect(feedback.selection).not.toHaveBeenCalled();
  for(const [y,count] of [[215,1],[214,1],[225,1],[165,2],[115,3],[185,4],[180,4]]){
-  touch('touchmove',handle(3),y);expect(feedback.selection).toHaveBeenCalledTimes(count);
+  touch('touchmove',handle(3),y);vi.advanceTimersByTime(16);expect(feedback.selection).toHaveBeenCalledTimes(count);
  }
  expect(gesture.current.targetIndex).toBe(2);touch('touchend',handle(3),180);expect(feedback.drop).toHaveBeenCalledOnce();expect(feedback.pickup).toHaveBeenCalledOnce();
 });

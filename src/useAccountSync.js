@@ -1,3 +1,4 @@
+import { stageIndexedWorkouts } from './workoutHistoryPersistence.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { hydrateStoredState, saveState, serializeState } from './domain.js';
 import { checkpointCurrentLocalState, isLocalSyncSnapshotCurrent, readLocalSyncSnapshot, subscribeLocalStateSaved } from './localStateStorage.js';
@@ -315,7 +316,10 @@ export function useAccountSync({ state, update, persistenceFailed }) {
           isCurrent: () => sameAccount() && isLocalSyncSnapshotCurrent(snapshot, storage),
           isAccountCurrent: sameAccount,
           commitRemote: async merged => {
-            if (!sameAccount() || !isLocalSyncSnapshotCurrent(snapshot, storage) || !matchesSavedSyncState(snapshot, latest.current.state)) return false;
+            const isCurrent = () => sameAccount() && isLocalSyncSnapshotCurrent(snapshot, storage) && matchesSavedSyncState(snapshot, latest.current.state);
+            if (!isCurrent()) return false;
+            await stageIndexedWorkouts(storage, merged.workouts, { isCurrent });
+            if (!isCurrent()) return false;
             if (!saveState(merged, { reason: 'cloud-reconcile', expectedGeneration: snapshot.generation })) return false;
             latest.current.update(() => merged, { persistedState: merged, planVersion: false });
             return true;

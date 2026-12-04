@@ -1,3 +1,4 @@
+import { stageIndexedWorkouts } from './workoutHistoryPersistence.js';
 import {AnimatedDetails} from './AnimatedDetails.jsx';
 import {WEEKLY_BAR_FILL_MS,WEEKLY_MARK_EMPHASIS_MS,weeklyConsistencyKey,noteWeeklyConsistencyChange,peekWeeklyConsistencyMotion,consumeWeeklyConsistencyMotion,clearWeeklyConsistencyMotion,prefersReducedMotion} from './weeklyConsistencyMotion.js';
 import {ReviewDetails} from './ReviewDetails.jsx';
@@ -130,7 +131,7 @@ import {ProfileAccountEntry} from './ProfileAccountEntry.jsx';
 import { AccountAccessOptions } from './AccountAccessOptions.jsx';
 import { ACCOUNT_SYNC_LEDGER_KEY, recordAccountSyncDeleteIntent } from './accountSyncOutbox.js';
 import { getFirebaseSyncClient } from './firebaseSyncClient.js';
-import { hasEstablishedData, assertStateContinuity, assertHydrationCurrent, isPersistedReplacement, deleteLocalState, localRecoverySummary, storageDiagnostics, recordStartupOutcome, invalidateStartupSession, withStorageTransaction } from './localStateStorage.js';
+import { hasEstablishedData, assertStateContinuity, assertHydrationCurrent, isPersistedReplacement, deleteLocalState, localRecoverySummary, storageDiagnostics, decodeStoredPrimary, initializeWorkoutHistory, recordStartupOutcome, invalidateStartupSession, withStorageTransaction } from './localStateStorage.js';
 import { recoverInterruptedRestore } from './restoreTransaction.js';
 import { hasStoredWorkoutMedia, clearAllWorkoutMedia } from './workoutPhotos.js';
 import { moveReorderPreview } from './reorderPresentation.js';
@@ -590,6 +591,8 @@ async function loadInitialLiftStateAttempt({ allowStartFresh = false } = {}) {
   catch(error) {recordStartupOutcome('profile-switch-recovery-failed');return {status:'error',code:'profile-switch-recovery-failed',error};}
   try { await recoverInterruptedRestore(); }
   catch(error) {const code=error.name==='SecurityError'?'storage-unavailable':'restore-error';recordStartupOutcome(code);return {status:'error',code,error};}
+  try { await withStorageTransaction(() => initializeWorkoutHistory(globalThis.localStorage, hydrateStoredState)); }
+  catch { /* The verified old primary can still open if migration cannot commit. */ }
   const result = readStartupState();
   if (result.status === 'empty' && await hasStoredWorkoutMedia()) {recordStartupOutcome('primary-missing');return { status: 'error', code: 'primary-missing' };}
   if (result.status === 'empty' || result.status === 'error') return resolveAccountStartup(result, { allowStartFresh });
@@ -9199,7 +9202,7 @@ export function Complete({ state, update, setPage, setDetail, liveFinish, persis
       // useLiftState writes in an effect. Do not confirm a failed local write
       // with a success haptic; this read never changes persistence behavior.
       try {
-        const stored=JSON.parse(localStorage.getItem(STORAGE_KEY));
+        const stored=JSON.parse(decodeStoredPrimary(localStorage.getItem(STORAGE_KEY)));
         if (!persistenceFailed && stored?.workouts?.some(w=>w.id===session.id && w.completedAt===session.completedAt))
           triggerHaptic(endedEarly ? "success" : "complete");
       } catch { /* The existing persistence warning remains the error surface. */ }
@@ -11535,7 +11538,7 @@ export function Progress({ state, update, setDetail, setPage }) {
             More comparable sessions are needed before ROOK can suggest a progression.
           </p>
         )}
-        {allProgressionRows.length>4&&<ExerciseNavigationButton type="button" className="list-row progression-view-all" onClick={()=>setDetail({progressionOverview:{}})}><span>View all progression ({allProgressionRows.length})</span><NavigationChevron/></ExerciseNavigationButton>}
+        {allProgressionRows.length>4&&<ExerciseNavigationButton type="button" className="list-row progression-view-all" onClick={()=>setDetail({progressionOverview:{}})}><span>View all progression ({allProgressionRows.length})</span></ExerciseNavigationButton>}
       </section>);
   const photoSection = (<section className="workout-photo-entry-section">
         <Eyebrow>WORKOUT PHOTOS</Eyebrow>
@@ -11619,7 +11622,7 @@ export function Progress({ state, update, setDetail, setPage }) {
       ) : null}
       <section className={`working-weights-section logged-exercises-preview${loggedRows.length ? '' : ' is-empty'}`}>
         <Eyebrow>EXERCISE HISTORY</Eyebrow>
-        {loggedRows.length?<>{loggedRows.slice(0,6).map(row=><LoggedExerciseRow compact key={row.exercise.exerciseId} row={row} state={state} onClick={()=>setDetail({exercise:row.exercise})}/>)}<ExerciseNavigationButton type="button" className="list-row logged-exercises-all" onClick={()=>setDetail({loggedExercises:{}})}><span>View all logged exercises ({loggedRows.length})</span><NavigationChevron/></ExerciseNavigationButton></>:<><h3>No exercises logged yet</h3><p>Complete a workout to see your exercises and latest session details here.</p><button className="text-button" onClick={()=>setPage('today')}>Go to Today</button></>}
+        {loggedRows.length?<>{loggedRows.slice(0,6).map(row=><LoggedExerciseRow compact key={row.exercise.exerciseId} row={row} state={state} onClick={()=>setDetail({exercise:row.exercise})}/>)}<ExerciseNavigationButton type="button" className="list-row logged-exercises-all" onClick={()=>setDetail({loggedExercises:{}})}><span>View all logged exercises ({loggedRows.length})</span></ExerciseNavigationButton></>:<><h3>No exercises logged yet</h3><p>Complete a workout to see your exercises and latest session details here.</p><button className="text-button" onClick={()=>setPage('today')}>Go to Today</button></>}
       </section></>);
   return (
     <main ref={screenRef} className="screen progress-screen">
@@ -13831,9 +13834,8 @@ export function PlanEditor({
         gesture.targetIndex,
       );
       if (moved === sourceDay.exercises) return false;
-      const next = clone(current);
-      const targetDay = next.days.find((day) => day.id === gesture.dayId);
-      targetDay.exercises = moved.map((exercise) => clone(exercise));
+      const targetDay = { ...sourceDay, exercises: moved };
+      const next = { ...current, days: current.days.map(day => day === sourceDay ? targetDay : day) };
       targetDay.estimatedMinutes = estimateWorkoutMinutes(targetDay, profile, next);
       const apply = () => setProgram(next);
       if (gesture.animate) runRookViewTransition(apply);
@@ -13907,15 +13909,27 @@ export function PlanEditor({
     return bindTrainingReorder(reorderRootRef.current, {
       reorderGestureRef,reorderFrameRef,reorderPreviewRef,cancelReorderRef,
       suppressReorderClickUntil,commitReorderRef,setReorderView,
-      beforeStart:gesture=>{flushSync(()=>[...pendingNumberCommits.current].forEach(commit=>commit()));if(gesture.kind!=='workout'&&!generatedReview)flushSync(()=>{setExpandedExerciseId(null);setExercisePickerId(null);});},
-      getCandidate:({kind,dayId,exerciseId,sourceIndex})=>{
-        const day=programRef.current.days.find(item=>item.id===dayId);
-        if(!day)return null;
-        const block=buildExerciseReorderBlocks(day.exercises)[sourceIndex];
-        if(kind==='exercise'&&(!block||block.locked||!block.exercises.some(e=>e.id===exerciseId)))return null;
-        return {label:kind==='workout'?workoutDisplayParts(day,day.weekday).primary:exerciseName(block.exercises[0]),
-          meta:kind==='workout'?day.exercises.length+' exercises · About '+roundedEstimate(day.estimatedMinutes)+' min':
-            block.exercises.length===2?'Superset · '+block.exercises.map(exerciseName).join(' + '):exerciseSummary(block.exercises[0])};
+      beforeStart: gesture => flushSync(() => {
+        [...pendingNumberCommits.current].forEach(commit => commit());
+        if (gesture.kind === "exercise" && !generatedReview) {
+          setExpandedExerciseId(null);
+          setExercisePickerId(null);
+        }
+      }),
+      getCandidate: ({ kind, dayId, exerciseId, sourceIndex }) => {
+        const day = programRef.current.days.find(item => item.id === dayId);
+        if (!day) return null;
+        if (kind === "workout") return {
+          label: workoutDisplayParts(day, day.weekday).primary,
+          meta: day.exercises.length + " exercises · About " + roundedEstimate(day.estimatedMinutes) + " min",
+        };
+        const block = buildExerciseReorderBlocks(day.exercises)[sourceIndex];
+        if (!block || block.locked || !block.exercises.some(exercise => exercise.id === exerciseId)) return null;
+        const label = exerciseName(block.exercises[0]);
+        const meta = block.exercises.length === 2
+          ? "Superset · " + block.exercises.map(exerciseName).join(" + ")
+          : exerciseSummary(block.exercises[0]);
+        return { label, meta };
       },
     });
   }, [allowReorder, resolutionOpen, active, generatedReview]);
@@ -18192,9 +18206,11 @@ export function HistoricalWorkoutImportScreen({ state, update, close }) {
     setError(""); setStep("importing"); await afterVisibleFrame();
     try {
       const persisted = localStorage.getItem(STORAGE_KEY);
-      const transaction = await request('apply',{state,persisted,options:{ambiguousAction,dateOnlyGroupingConfirmed,keepExistingMeasurements}});
+      const isCurrent = () => alive.current && liveImportState.current === state && localStorage.getItem(STORAGE_KEY) === persisted;
+      const transaction = await request('apply',{state,persisted:decodeStoredPrimary(persisted),options:{ambiguousAction,dateOnlyGroupingConfirmed,keepExistingMeasurements}});
+      if (isCurrent()) await stageIndexedWorkouts(localStorage, transaction.state.workouts, { isCurrent });
       if(!alive.current)return;
-      if(liveImportState.current!==state || localStorage.getItem(STORAGE_KEY)!==persisted)throw new Error('ROOK data changed while preparing this import. Review it again; existing history was not overwritten.');
+      if(!isCurrent())throw new Error('ROOK data changed while preparing this import. Review it again; existing history was not overwritten.');
       if(!saveSerializedState(transaction.serialized,{reason:'history-import:user-confirmed'}))throw new Error('ROOK couldn’t save this import. Device storage may be full. Existing history is unchanged; export a smaller date range and retry.');
       update(() => transaction.state, { planVersion: false, persistedState: transaction.state });
       setResult(transaction.result); setStep("success"); triggerHaptic("success");

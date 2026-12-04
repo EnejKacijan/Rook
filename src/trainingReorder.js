@@ -12,18 +12,18 @@ export function bindTrainingReorder(root, {
   let settles=[];
   const clearSettles=()=>{settles.forEach(animation=>animation?.cancel());settles=[];};
   const clearFrame = () => {
-    if (reorderFrameRef.current)
+    if (reorderFrameRef.current !== null)
       cancelAnimationFrame(reorderFrameRef.current);
     reorderFrameRef.current = null;
   };
   const resetDisplacement = (gesture) => {
-    gesture?.units?.forEach((unit) =>
-      unit.elements.forEach((element) => {
-        element.style.removeProperty("transform");
-        element.classList.remove("reorder-live-source");
-        element.classList.remove("reorder-drop-before", "reorder-drop-after");
-      }),
-    );
+    if (!gesture?.sourceUnit) return;
+    gesture.dropMarker?.node.classList.remove(gesture.dropMarker.className);
+    for (const element of gesture.sourceUnit.elements) element.classList.remove("reorder-live-source");
+    for (const unit of gesture.remainingUnits) {
+      if (!unit.offset) continue;
+      for (const element of unit.elements) element.style.removeProperty("transform");
+    }
   };
   const clearCandidate = () => {
     const gesture = reorderGestureRef.current;
@@ -102,10 +102,14 @@ export function bindTrainingReorder(root, {
         );
         const top = Math.min(...rects.map((rect) => rect.top));
         const bottom = Math.max(...rects.map((rect) => rect.bottom));
+        const left = Math.min(...rects.map((rect) => rect.left));
+        const right = Math.max(...rects.map((rect) => rect.right));
         return {
           ...unit,
           top,
-          bottom,
+          left,
+          width: right - left,
+          offset: 0,
           height: bottom - top,
           center: (top + bottom) / 2,
         };
@@ -117,125 +121,109 @@ export function bindTrainingReorder(root, {
     const gap = Number.parseFloat(parentStyle?.rowGap || parentStyle?.gap || "0") || 0;
     return { units, sourceUnit, sourceSpan: sourceUnit.height + gap };
   };
-  const targetForPosition = (gesture, clientY) => {
-    const scrollDelta = gesture.scroller.scrollTop - gesture.scrollTopAtActivation;
-    const activeCenter =
-      gesture.sourceUnit.top + clientY - gesture.startY + gesture.sourceUnit.height / 2;
-    const remainingCenters = gesture.units
-      .filter((unit) => unit.index !== gesture.sourceIndex)
-      .map((unit) =>
-        unit.center -
-        scrollDelta,
-      );
-    let targetIndex = remainingCenters.filter((center) => activeCenter >= center).length;
-    const previous = gesture.lastTargetIndex;
-    if (previous !== undefined && targetIndex !== previous) {
-      const hysteresis = gesture.pointerType === "mouse" ? 3 : 6;
-      if (
-        targetIndex > previous &&
-        activeCenter < remainingCenters[targetIndex - 1] + hysteresis
-      )
-        targetIndex = previous;
-      if (
-        targetIndex < previous &&
-        activeCenter > remainingCenters[targetIndex] - hysteresis
-      )
-        targetIndex = previous;
-    }
-    return targetIndex;
+  const targetForPosition = (gesture, scrollTop) => {
+    const center = gesture.sourceUnit.center + gesture.clientY - gesture.startY + scrollTop - gesture.scrollTopAtActivation;
+    const remaining = gesture.remainingUnits;
+    const target = remaining.reduce((index, unit) => index + Number(center >= unit.center), 0);
+    const previous = gesture.targetIndex;
+    const hysteresis = gesture.pointerType === "mouse" ? 3 : 6;
+    if (target > previous && center < remaining[target - 1].center + hysteresis) return previous;
+    if (target < previous && remaining[target] && center > remaining[target].center - hysteresis) return previous;
+    return target;
   };
-  const applyDisplacement = (gesture, targetIndex) => {
-    const remaining = gesture.units.filter(unit => unit.index !== gesture.sourceIndex);
-    gesture.units.forEach((unit) => {
+  const applyDisplacement = (gesture, target) => {
+    const source = gesture.sourceIndex;
+    const remaining = gesture.remainingUnits;
+    const before = remaining[target]?.elements[0];
+    const after = !before ? remaining.at(-1)?.elements.at(-1) : null;
+    const marker = before || after;
+    const markerClass = before ? "reorder-drop-before" : "reorder-drop-after";
+    gesture.dropMarker?.node.classList.remove(gesture.dropMarker.className);
+    marker?.classList.add(markerClass);
+    gesture.dropMarker = marker ? { node: marker, className: markerClass } : null;
+
+    for (const unit of remaining) {
       let offset = 0;
-      if(fixedSlots) {
-        const destination=unit.index===gesture.sourceIndex ? unit.index
-          : targetIndex>gesture.sourceIndex && unit.index>gesture.sourceIndex && unit.index<=targetIndex ? unit.index-1
-          : targetIndex<gesture.sourceIndex && unit.index>=targetIndex && unit.index<gesture.sourceIndex ? unit.index+1 : unit.index;
-        offset=gesture.units[destination].top-unit.top;
-      } else {
-      if (
-        targetIndex > gesture.sourceIndex &&
-        unit.index > gesture.sourceIndex &&
-        unit.index <= targetIndex
-      )
-        offset = -gesture.sourceSpan;
-      if (
-        targetIndex < gesture.sourceIndex &&
-        unit.index >= targetIndex &&
-        unit.index < gesture.sourceIndex
-      )
-        offset = gesture.sourceSpan;
+      if (target > source && unit.index > source && unit.index <= target) {
+        offset = fixedSlots ? gesture.units[unit.index - 1].top - unit.top : -gesture.sourceSpan;
+      } else if (target < source && unit.index >= target && unit.index < source) {
+        offset = fixedSlots ? gesture.units[unit.index + 1].top - unit.top : gesture.sourceSpan;
       }
-      unit.elements.forEach((element) => {
-        element.classList.toggle("reorder-drop-before", unit === remaining[targetIndex] && element === unit.elements[0]);
-        element.classList.toggle("reorder-drop-after", targetIndex === remaining.length && unit === remaining.at(-1) && element === unit.elements.at(-1));
-        if (unit.index === gesture.sourceIndex)
-          element.classList.add("reorder-live-source");
-        element.style.transform = offset
-          ? `translate3d(0, ${offset}px, 0)`
-          : "translate3d(0, 0, 0)";
-      });
-    });
+      if (offset === unit.offset) continue;
+      unit.offset = offset;
+      for (const element of unit.elements) {
+        element.style.transform = offset ? "translate3d(0, " + offset + "px, 0)" : "";
+      }
+    }
   };
-  const publish = (gesture) => {
-    const targetIndex = targetForPosition(gesture, gesture.clientY);
-    if (selectionFeedback && gesture.lastFeedbackIndex !== targetIndex) feedback.selection();
-    gesture.lastFeedbackIndex = targetIndex;
-    gesture.lastTargetIndex = targetIndex;
-    gesture.targetIndex = targetIndex;
-    applyDisplacement(gesture, targetIndex);
+  const publish = (gesture, scrollTop) => {
+    const target = targetForPosition(gesture, scrollTop);
+    if (!gesture.viewPublished || target !== gesture.targetIndex) {
+      if (selectionFeedback && target !== gesture.targetIndex) feedback.selection();
+      applyDisplacement(gesture, target);
+      gesture.targetIndex = target;
+    }
     if (!gesture.viewPublished) {
       gesture.viewPublished = true;
+      const { left, width, top, height } = gesture.sourceUnit;
       setReorderView({
         kind: gesture.kind,
         dayId: gesture.dayId,
         exerciseId: gesture.exerciseId,
         sourceIndex: gesture.sourceIndex,
-        targetIndex,
+        targetIndex: target,
         label: gesture.label,
         meta: gesture.meta,
-        left: gesture.sourceUnit.left,
-        width: gesture.sourceUnit.width,
-        top: gesture.sourceUnit.top,
-        height: gesture.sourceUnit.height,
+        left, width, top, height,
       });
     }
-    moveReorderPreview(reorderPreviewRef.current, "--reorder-drag-y", gesture.clientY - gesture.startY);
+    const distance = gesture.clientY - gesture.startY;
+    if (distance !== gesture.previewDistance) {
+      gesture.previewDistance = distance;
+      moveReorderPreview(reorderPreviewRef.current, "--reorder-drag-y", distance);
+    }
   };
-  const autoScroll = (time) => {
+  const viewportFor = (scroller) => {
+    const viewport = getViewport?.(scroller);
+    if (viewport) return viewport;
+    const bounds = scroller.getBoundingClientRect();
+    return { top: Math.max(0, bounds.top), bottom: Math.min(window.innerHeight, bounds.bottom) };
+  };
+  const scheduleFrame = () => {
+    if (reorderFrameRef.current === null) reorderFrameRef.current = requestAnimationFrame(drawFrame);
+  };
+  const drawFrame = (time) => {
+    reorderFrameRef.current = null;
     const gesture = reorderGestureRef.current;
     if (!gesture?.active) return;
-    const scroller = gesture.scroller;
-    const bounds = scroller.getBoundingClientRect();
-    const viewport = getViewport?.(scroller) || {top:Math.max(0,bounds.top),bottom:Math.min(window.innerHeight,bounds.bottom)};
+    const { scroller, viewport, clientY, units } = gesture;
     const zone = 56;
-    let direction = 0;
-    let depth = 0;
-    if (gesture.clientY < viewport.top + zone) {
-      direction = -1;
-      depth = (viewport.top + zone - gesture.clientY) / zone;
-    } else if (gesture.clientY > viewport.bottom - zone - 16) {
-      direction = 1;
-      depth = (gesture.clientY - (viewport.bottom - zone - 16)) / zone;
-    }
-    const elapsed = Math.min(32, time - (gesture.frameTime || time));
-    gesture.frameTime = time;
+    let scrollTop = scroller.scrollTop;
+    const above = viewport.top + zone - clientY;
+    const below = clientY - (viewport.bottom - zone - 16);
+    const direction = above > 0 ? -1 : below > 0 ? 1 : 0;
+    let scrolling = false;
     if (direction) {
-      if (gesture.kind === "workout") {
-        const elements = [...root.querySelectorAll('[data-reorder-workout-section]')];
-        if ((direction > 0 && elements.at(-1)?.getBoundingClientRect().bottom <= viewport.bottom - 16) ||
-            (direction < 0 && elements[0]?.getBoundingClientRect().top >= viewport.top + 16)) {
-          reorderFrameRef.current = requestAnimationFrame(autoScroll);
-          return;
+      const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      scrolling = direction < 0 ? scrollTop > 0 : scrollTop < max;
+      if (scrolling && gesture.kind === "workout") {
+        const edgeUnit = direction < 0 ? units[0] : units.at(-1);
+        const edge = edgeUnit.elements[0].getBoundingClientRect();
+        scrolling = direction < 0 ? edge.top < viewport.top + 16 : edge.bottom > viewport.bottom - 16;
+      }
+      if (scrolling) {
+        const elapsed = Math.min(32, time - (gesture.frameTime ?? time));
+        const depth = Math.min(1, (direction < 0 ? above : below) / zone);
+        const distance = direction * (120 + 400 * depth) * elapsed / 1000;
+        if (distance) {
+          scroller.scrollTop = Math.max(0, Math.min(max, scrollTop + distance));
+          scrollTop = scroller.scrollTop;
         }
       }
-      const distance = direction * (120 + 400 * Math.min(1, depth)) * elapsed / 1000;
-      const before = scroller.scrollTop;
-      scroller.scrollTop = Math.max(0,Math.min(scroller.scrollHeight-scroller.clientHeight,before+distance));
-      if (scroller.scrollTop !== before) publish(gesture);
     }
-    reorderFrameRef.current = requestAnimationFrame(autoScroll);
+    gesture.frameTime = scrolling ? time : null;
+    publish(gesture, scrollTop);
+    if (scrolling) scheduleFrame();
   };
   const activate = (gesture) => {
     if (!gesture || reorderGestureRef.current !== gesture) return;
@@ -265,29 +253,20 @@ export function bindTrainingReorder(root, {
       return;
     }
     gesture.units = measured.units;
+    gesture.remainingUnits = measured.units.filter(unit => unit !== measured.sourceUnit);
     gesture.sourceUnit = measured.sourceUnit;
     gesture.sourceSpan = measured.sourceSpan;
     // A long press may leave transient row feedback armed while the touch is
     // held still. The lifted preview now owns the visual; clear source paint.
-    gesture.sourceUnit.elements.forEach(element =>
-      element.querySelectorAll('[data-row-pressed]').forEach(node => node.removeAttribute('data-row-pressed')),
-    );
-    gesture.sourceUnit.left = Math.min(
-      ...gesture.sourceUnit.elements.map(
-        (element) => element.getBoundingClientRect().left,
-      ),
-    );
-    gesture.sourceUnit.width = Math.max(
-      ...gesture.sourceUnit.elements.map(
-        (element) => element.getBoundingClientRect().right,
-      ),
-    ) - gesture.sourceUnit.left;
+    for (const element of gesture.sourceUnit.elements) {
+      element.querySelectorAll('[data-row-pressed]').forEach(node => node.removeAttribute('data-row-pressed'));
+      element.classList.add("reorder-live-source");
+    }
+    gesture.viewport = viewportFor(gesture.scroller);
     gesture.scrollTopAtActivation = gesture.scroller.scrollTop;
-    gesture.lastTargetIndex = gesture.sourceIndex;
-    gesture.lastFeedbackIndex = gesture.sourceIndex;
     feedback.pickup();
-    publish(gesture);
-    reorderFrameRef.current = requestAnimationFrame(autoScroll);
+    publish(gesture, gesture.scrollTopAtActivation);
+    scheduleFrame();
   };
   const buildCandidate = (activator, clientY, pointerType) => {
     const kind = activator.dataset.reorderKind;
@@ -314,8 +293,9 @@ export function bindTrainingReorder(root, {
     const gesture = reorderGestureRef.current;
     if (!gesture) return;
     const wasActive = gesture.active;
-    const visual=new Map();
-    if(wasActive)for(const unit of gesture.units)for(const element of unit.elements){
+    const animateSettle = wasActive && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const visual = new Map();
+    if (animateSettle) for (const unit of gesture.units) for (const element of unit.elements) {
       const box=element.getBoundingClientRect();
       visual.set(element,unit===gesture.sourceUnit?{top:box.top+gesture.clientY-gesture.startY+gesture.scroller.scrollTop-gesture.scrollTopAtActivation,left:box.left}:box);
     }
@@ -324,7 +304,7 @@ export function bindTrainingReorder(root, {
     if (wasActive) {
       suppressReorderClickUntil.current = performance.now() + 500;
       if(applied)feedback.drop();
-      if(!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)for(const [element,before] of visual){
+      for (const [element, before] of visual) {
         if(!element.isConnected)continue;
         const after=element.getBoundingClientRect(),dy=before.top-after.top;
         if(Math.abs(dy)>1)settles.push(element.animate?.([{transform:`translate3d(0,${dy}px,0)`},{transform:'translate3d(0,0,0)'}],{duration:180,easing:'cubic-bezier(.2,0,0,1)'}));
@@ -342,11 +322,15 @@ export function bindTrainingReorder(root, {
     },
     move(gesture,point){
       if(!gesture.active||reorderGestureRef.current!==gesture)return false;
-      gesture.clientY=point.clientY;publish(gesture);
+      gesture.clientY = point.clientY;
+      scheduleFrame();
     },
     end(gesture,commit,point){
       if(reorderGestureRef.current!==gesture)return;
-      if(commit&&gesture.active){gesture.clientY=point.clientY;publish(gesture);}
+      if (commit && gesture.active) {
+        gesture.clientY = point.clientY;
+        publish(gesture, gesture.scroller.scrollTop);
+      }
       finish(commit);
     },
   });

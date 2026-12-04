@@ -1,3 +1,4 @@
+import { readQaRookState } from './read-qa-rook-state.mjs';
 // Opt-in, isolated synthetic profile. Never runs against an existing browser profile.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
@@ -26,8 +27,8 @@ try {
   await panel.waitFor();
   try { await panel.getByText('Synced', { exact: true }).waitFor({ timeout: 90000 }); }
   catch (error) { throw new Error(`Synthetic production backup did not complete: ${await panel.innerText()}`, { cause: error }); }
-  const result = await page.evaluate(() => {
-    const state = JSON.parse(localStorage.getItem('lift-v2-state') || 'null');
+  const state = await readQaRookState(page);
+  const result = await page.evaluate(state => {
     const ledger = JSON.parse(localStorage.getItem('rook-account-sync-ledger-v1') || 'null');
     return {
       profileId: state?.profile?.id,
@@ -37,7 +38,7 @@ try {
       pending: ledger?.pending?.length,
       onboardingComplete: state?.profile?.onboardingComplete,
     };
-  });
+  }, state);
   assert.deepEqual(result, { ...identity, uidBound: true, pending: 0, onboardingComplete: true });
   assert.deepEqual(errors, []);
   console.log(`PASS isolated production anonymous backup: ${result.workoutIds.length} workouts, stable IDs, empty outbox`);

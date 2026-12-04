@@ -8,17 +8,19 @@ export function bindPhotoComparisonGesture({ stage, divider, enabled = () => tru
   let position = 50, scale = 1, x = 0, y = 0, gesture = null, frame = 0;
   const bounds = () => stage.getBoundingClientRect();
   const transform = () => ({ position, scale, x, y });
-  const constrain = () => {
-    const r = bounds();
+  const constrain = (r = bounds()) => {
     x = clamp(x, -r.width * (scale - 1) / 2, r.width * (scale - 1) / 2);
     y = clamp(y, -r.height * (scale - 1) / 2, r.height * (scale - 1) / 2);
   };
+  const write = (property, value) => {
+    if (stage.style.getPropertyValue(property) !== value) stage.style.setProperty(property, value);
+  };
   const paint = () => {
     frame = 0;
-    stage.style.setProperty('--compare-position', `${position}%`);
-    stage.style.setProperty('--compare-scale', String(scale));
-    stage.style.setProperty('--compare-x', `${x}px`);
-    stage.style.setProperty('--compare-y', `${y}px`);
+    write('--compare-position', `${position}%`);
+    write('--compare-scale', String(scale));
+    write('--compare-x', `${x}px`);
+    write('--compare-y', `${y}px`);
   };
   const schedule = () => { if (!frame) frame = win.requestAnimationFrame(paint); };
   const flush = () => { win.cancelAnimationFrame(frame); paint(); };
@@ -33,8 +35,8 @@ export function bindPhotoComparisonGesture({ stage, divider, enabled = () => tru
     const ids = [...points.keys()]; points.clear(); gesture = null; ids.forEach(release);
     constrain(); flush(); announce();
   };
-  const pinch = () => {
-    const [a, b] = [...points.values()], r = bounds();
+  const pinch = r => {
+    const [a, b] = points.values();
     return { distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), cx: (a.x + b.x) / 2 - r.left - r.width / 2, cy: (a.y + b.y) / 2 - r.top - r.height / 2 };
   };
   const down = event => {
@@ -43,9 +45,10 @@ export function bindPhotoComparisonGesture({ stage, divider, enabled = () => tru
     try { stage.setPointerCapture?.(event.pointerId); } catch { /* Detached/cancelled pointer. */ }
     if (points.size >= 2) {
       onMultitouch(); announce();
-      gesture = { kind: 'pinch', ...pinch(), before: transform() };
+      const box = bounds();
+      gesture = { kind: 'pinch', box, ...pinch(box), before: transform() };
     } else {
-      gesture = { kind: divider.contains(event.target) ? 'divider' : scale > 1 ? 'pan' : 'base', startX: event.clientX, startY: event.clientY, before: transform(), width: bounds().width };
+      gesture = { kind: divider.contains(event.target) ? 'divider' : scale > 1 ? 'pan' : 'base', startX: event.clientX, startY: event.clientY, before: transform(), box: bounds() };
     }
   };
   const move = event => {
@@ -56,16 +59,16 @@ export function bindPhotoComparisonGesture({ stage, divider, enabled = () => tru
     if (g.kind === 'base' || g.kind === 'paused') return; // Shared fullscreen vertical-dismiss owns base-scale movement.
     event.preventDefault();
     if (g.kind === 'pinch') {
-      const p = pinch();
+      const p = pinch(g.box);
       scale = clamp(g.before.scale * p.distance / g.distance, 1, COMPARISON_MAX_ZOOM);
       const ratio = scale / g.before.scale;
       x = p.cx - (g.cx - g.before.x) * ratio;
       y = p.cy - (g.cy - g.before.y) * ratio;
-      constrain();
+      constrain(g.box);
     } else if (g.kind === 'divider') {
-      position = clamp(g.before.position + (event.clientX - g.startX) / Math.max(1, g.width) * 100, 0, 100);
+      position = clamp(g.before.position + (event.clientX - g.startX) / Math.max(1, g.box.width) * 100, 0, 100);
     } else {
-      x = g.before.x + event.clientX - g.startX; y = g.before.y + event.clientY - g.startY; constrain();
+      x = g.before.x + event.clientX - g.startX; y = g.before.y + event.clientY - g.startY; constrain(g.box);
     }
     schedule();
   };

@@ -17,7 +17,7 @@ export function diagnosticTime(value, now = new Date()) {
 const startupLabels = {
   ready:'Ready', empty:'No saved data', 'recovery-used':'Recovered',
   'explicitly-deleted':'Local data deleted', 'primary-missing':'Local data missing',
-  'parse-error':'Needs attention', 'schema-error':'Needs attention',
+  'parse-error':'Needs attention', 'primary-invalid':'Needs attention', 'history-invalid':'Needs attention', 'history-missing':'Needs attention', 'schema-error':'Needs attention',
   'migration-error':'Needs attention', 'restore-error':'Needs attention', 'delete-incomplete':'Needs attention',
 };
 const protectionLabels = {

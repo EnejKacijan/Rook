@@ -190,7 +190,7 @@
 .plan-editor-summary[data-reorder-kind] { cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .plan-editor.is-reordering { user-select: none; -webkit-user-select: none; }
 .plan-editor.is-reordering :is(.plan-workout-drag-surface,.plan-editor-summary[data-reorder-kind]) { cursor: grabbing; }
-.plan-editor.is-reordering :is(.import-day,.plan-editor-exercise) { transition: transform var(--rook-motion-layout, 190ms) var(--rook-ease-standard, cubic-bezier(.2,0,0,1)); will-change: transform; }
+.plan-editor.is-reordering :is(.import-day,.plan-editor-exercise) { transition: transform var(--rook-motion-layout, 190ms) var(--rook-ease-standard, cubic-bezier(.2,0,0,1)); }
 .plan-editor .reorder-placeholder { visibility:hidden;opacity:0;pointer-events:none; }
 .plan-editor .reorder-placeholder .plan-exercise-drag-handle > i { visibility: hidden; }
 .plan-editor .reorder-live-source { visibility: hidden; pointer-events: none; }

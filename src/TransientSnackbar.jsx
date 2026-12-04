@@ -144,8 +144,10 @@ export function Snackbar({ message, onUndo, onDismiss, onPause, onResume, classN
     if (Math.hypot(dx, dy) >= INTENT_PX) suppressClick.current = true;
     if (!active.axis) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) < INTENT_PX) return;
-      if (Math.abs(dx) > Math.abs(dy) * DIRECTION_RATIO) active.axis = 'horizontal';
-      else if (Math.abs(dy) > Math.abs(dx) * DIRECTION_RATIO) active.axis = dy > 0 ? 'down' : 'ignored';
+      if (Math.abs(dx) > Math.abs(dy) * DIRECTION_RATIO) {
+        active.axis = 'horizontal';
+        active.width = root.current?.offsetWidth || 300;
+      } else if (Math.abs(dy) > Math.abs(dx) * DIRECTION_RATIO) active.axis = dy > 0 ? 'down' : 'ignored';
       else return;
     }
     if (active.axis === 'ignored') return;
@@ -158,7 +160,7 @@ export function Snackbar({ message, onUndo, onDismiss, onPause, onResume, classN
     node.style.transition = 'none';
     const base = active.base.transform ? ` ${active.base.transform}` : '';
     node.style.transform = (active.axis === 'horizontal' ? `translate3d(${dx}px, 0, 0)` : `translate3d(0, ${active.distance}px, 0)`) + base;
-    const fadeDistance = active.axis === 'horizontal' ? (node.offsetWidth || 300) * 1.7 : DOWN_DISMISS_PX * 2;
+    const fadeDistance = active.axis === 'horizontal' ? active.width * 1.7 : DOWN_DISMISS_PX * 2;
     node.style.opacity = String(active.base.opacity * Math.max(.55, 1 - Math.abs(active.distance) / fadeDistance));
   }, []);
   const end = useCallback(event => {
@@ -172,7 +174,7 @@ export function Snackbar({ message, onUndo, onDismiss, onPause, onResume, classN
     const recent = active.samples.find(sample => sample.at >= event.timeStamp - 100);
     const velocity = active.axis === 'horizontal' ? Math.abs(active.distance) / elapsed :
       recent ? (active.distance - recent.distance) / Math.max(1, event.timeStamp - recent.at) : 0;
-    const threshold = active.axis === 'horizontal' ? Math.min(112, Math.max(72, (node?.offsetWidth || 300) * .28)) : DOWN_DISMISS_PX;
+    const threshold = active.axis === 'horizontal' ? Math.min(112, Math.max(72, active.width * .28)) : DOWN_DISMISS_PX;
     if (Math.abs(active.distance) < threshold && !(Math.abs(active.distance) >= 32 && velocity >= VELOCITY_PX_MS)) {
       settle(true);
       return;
@@ -181,7 +183,7 @@ export function Snackbar({ message, onUndo, onDismiss, onPause, onResume, classN
     if (!node || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) { callbacks.current.onDismiss(); return; }
     node.style.transition = `transform ${SETTLE_MS}ms cubic-bezier(.2,0,0,1), opacity ${SETTLE_MS}ms ease-out`;
     node.style.transform = (active.axis === 'horizontal' ?
-      `translate3d(${(Math.sign(active.distance) || 1) * (node.offsetWidth + 24)}px, 0, 0)` :
+      `translate3d(${(Math.sign(active.distance) || 1) * (active.width + 24)}px, 0, 0)` :
       `translate3d(0, ${active.distance + Math.max(node.offsetHeight + 24, window.innerHeight - node.getBoundingClientRect().top + 24)}px, 0)`) + (active.base.transform ? ` ${active.base.transform}` : '');
     node.style.opacity = '0';
     finishTimer.current = setTimeout(() => callbacks.current.onDismiss(), SETTLE_MS);

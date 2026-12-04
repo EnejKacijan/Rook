@@ -6,6 +6,8 @@ import {createInteractionFeedback,createVibrationAdapter} from './interactionFee
 let list,release,remove,unregister;
 beforeEach(()=>{
  vi.useFakeTimers();
+ vi.stubGlobal('requestAnimationFrame', callback=>setTimeout(callback,16));
+ vi.stubGlobal('cancelAnimationFrame', clearTimeout);
  vi.stubGlobal('matchMedia',()=>({matches:false}));
  list=document.createElement('main');list.className='screen';document.body.append(list);
  list.innerHTML=['a','b'].map(id=>`<article data-swipe-row data-swipe-enabled="true" id="${id}"><div data-swipe-content><span>${id}</span><button>Edit</button><button data-reorder-kind="exercise">Move</button><input/></div><button data-swipe-fallback>Fallback</button></article>`).join('');
@@ -28,10 +30,29 @@ it.each([320,390,430])('uses exactly half of actual %spx row width, independent 
 it.each(['body','handle'])('%s tracks continuously, arms without mutating, disarms on reversal and has no open state',origin=>{
  const target=origin==='body'?body('a'):row('a').querySelector('[data-reorder-kind]');
  touch('touchstart',target,280);touch('touchmove',target,272);expect(row('a').hasAttribute('data-swipe-active')).toBe(false);
- for(const distance of [20,80,160,200]){touch('touchmove',target,280-distance);expect(row('a').querySelector('[data-swipe-content]').style.transform).toContain(`-${distance}px`);expect(row('a').hasAttribute('data-swipe-armed')).toBe(distance>=160);expect(remove).not.toHaveBeenCalled();}
+ for(const distance of [20,80,160,200]){touch('touchmove',target,280-distance);vi.advanceTimersByTime(16);expect(row('a').querySelector('[data-swipe-content]').style.transform).toContain(`-${distance}px`);expect(row('a').hasAttribute('data-swipe-armed')).toBe(distance>=160);expect(remove).not.toHaveBeenCalled();}
  touch('touchmove',target,250);expect(row('a').hasAttribute('data-swipe-armed')).toBe(false);
  touch('touchend',target,250);expect(remove).not.toHaveBeenCalled();expect(row('a').querySelector('[data-swipe-content]').style.transform).toBe('');
  touch('touchstart',target,280);touch('touchmove',target,80);touch('touchend',target,80);expect(remove).toHaveBeenCalledOnce();
+});
+it.each(['add','remove'])('%s paints a burst of motion once and cancels a stale frame on release', mode => {
+ release();release=bindSwipeRowActions(list,{mode});
+ const start=mode==='add'?60:280, sign=mode==='add'?1:-1, target=body('a');
+ const content=row('a').querySelector('[data-swipe-content]');
+ touch('touchstart',target,start);touch('touchmove',target,start+sign*20);vi.advanceTimersByTime(16);
+ const observer=new MutationObserver(()=>{});
+ observer.observe(list,{subtree:true,attributes:true,attributeFilter:['style','data-swipe-state','data-swipe-active','data-swipe-armed','data-swipe-adding']});
+ try {
+  for(let distance=21;distance<=60;distance++)touch('touchmove',target,start+sign*distance);
+  expect(content.style.transform).toContain(String(sign*20)+'px');
+  expect(observer.takeRecords()).toEqual([]);
+  vi.advanceTimersByTime(16);
+  expect(content.style.transform).toContain(String(sign*60)+'px');
+  expect(observer.takeRecords()).toHaveLength(mode==='add'?1:2);
+  touch('touchmove',target,start+sign*65);touch('touchcancel',target,start+sign*65);
+  vi.advanceTimersByTime(16);expect(content.style.transform).toBe('');
+  expect(row('a').dataset.swipeState).toBe('idle');expect(remove).not.toHaveBeenCalled();
+ } finally {observer.disconnect();}
 });
 it('release can disarm, but cannot commit a threshold that was never visibly armed',()=>{
  touch('touchstart',body('a'),280);touch('touchmove',body('a'),80);touch('touchend',body('a'),250);expect(remove).not.toHaveBeenCalled();
@@ -127,7 +148,7 @@ it.each([true,false])('Add returns immediately from the finger position without 
  release();const target=body('a'),content=row('a').querySelector('[data-swipe-content]');const animations=[];
  content.animate=vi.fn((frames,options)=>{const animation={cancel:vi.fn(),frames,options};animations.push(animation);return animation;});
  const add=vi.fn(()=>{expect(content.style.transform).toBe('');expect(content.style.opacity).toBe('');return saved;});row('a').dataset.catalogId='plank';release=bindSwipeRowActions(list,{mode:'add',onAdd:add});
- touch('touchstart',target,60);touch('touchmove',target,240);const position=content.style.transform;touch('touchend',target,240);
+ touch('touchstart',target,60);touch('touchmove',target,240);vi.advanceTimersByTime(16);const position=content.style.transform;touch('touchend',target,240);
  expect(add).not.toHaveBeenCalled();expect(animations).toHaveLength(1);expect(animations[0].frames).toEqual([{transform:position},{transform:'translate3d(0px,0,0)'}]);expect(animations[0].options.duration).toBe(140);expect(row('a').hasAttribute('data-swipe-armed')).toBe(true);
  touch('touchstart',target,60);touch('touchmove',target,240);touch('touchend',target,240);expect(add).not.toHaveBeenCalled();
  animations[0].onfinish();animations[0].onfinish();vi.advanceTimersByTime(500);expect(add).toHaveBeenCalledExactlyOnceWith('plank');expect(animations).toHaveLength(1);expect(row('a').hasAttribute('data-swipe-committing')).toBe(false);expect(row('a').hasAttribute('data-swipe-adding')).toBe(false);expect(content.style.transform).toBe('');
@@ -145,7 +166,7 @@ it.each([280,350,390,450])('Add uses actual %spx row width; grey/green always pr
 });
 it('Add is 1:1 around arm, resists only the extra travel and reverses without jumps',()=>{
  release();release=bindSwipeRowActions(list,{mode:'add'});const content=row('a').querySelector('[data-swipe-content]');touch('touchstart',body('a'),60);
- for(const distance of [40,76.8,95,160,260,95,65,50]){touch('touchmove',body('a'),60+distance);expect(parseFloat(content.style.transform.slice(12))).toBeCloseTo(addSwipeTranslation(distance,320),8);}
+ for(const distance of [40,76.8,95,160,260,95,65,50]){touch('touchmove',body('a'),60+distance);vi.advanceTimersByTime(16);expect(parseFloat(content.style.transform.slice(12))).toBeCloseTo(addSwipeTranslation(distance,320),8);}
  expect(row('a').hasAttribute('data-swipe-armed')).toBe(false);touch('touchend',body('a'),110);vi.advanceTimersByTime(140);expect(content.style.transform).toBe('');
 });
 it.each(['blur','resize','pagehide','visibilitychange','unmount','dispose'])('pending Add is cancelled on %s without stale mutation',reason=>{

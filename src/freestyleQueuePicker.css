@@ -69,7 +69,8 @@
 :root .freestyle-queue-picker > .rook-snackbar.exercise-remove-undo { position:absolute;bottom:calc(var(--sheet-action-height,56px) + 8px); }
 .queue-add-swipe{position:relative;overflow:hidden;min-width:0;touch-action:pan-y}
 .queue-add-swipe[data-swipe-settling]{pointer-events:none}
-.queue-add-swipe [data-swipe-content]{position:relative;background:var(--rook-bg);z-index:1;will-change:transform}
+.queue-add-swipe [data-swipe-content]{position:relative;background:var(--rook-bg);z-index:1}
+.queue-add-swipe:is([data-swipe-adding],[data-swipe-settling]) [data-swipe-content]{will-change:transform}
 .queue-swipe-cue{position:absolute;inset:0;display:flex;align-items:center;padding:0 18px;background:var(--rook-surface-muted);color:var(--rook-secondary);visibility:hidden;pointer-events:none}
 .queue-swipe-cue svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;transition:transform 90ms ease-out}
 .queue-add-swipe[data-swipe-adding] .queue-swipe-cue{visibility:visible}

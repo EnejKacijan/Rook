@@ -66,7 +66,11 @@ it('actual Apply handler preserves stored history and review on quota failure; r
   const before=localStorage.getItem(STORAGE_KEY);
   await click('Hevy');await upload();
   expect(host.querySelector('h1').textContent).toBe('Review import');
-  const write=vi.spyOn(Storage.prototype,'setItem').mockImplementationOnce(()=>{throw new DOMException('Full','QuotaExceededError');});
+  const setItem=Storage.prototype.setItem;
+  const write=vi.spyOn(Storage.prototype,'setItem').mockImplementation(function(key,value){
+    if(key===STORAGE_KEY)throw new DOMException('Full','QuotaExceededError');
+    return setItem.call(this,key,value);
+  });
   await click('IMPORT');
   expect(host.querySelector('[role=alert]').textContent).toMatch(/couldn’t save this import.*Existing history is unchanged/);
   expect(host.querySelector('h1').textContent).toBe('Review import');

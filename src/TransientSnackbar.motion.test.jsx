@@ -64,6 +64,19 @@ it('a swipe takes over the actual entry pose without snapping or activating Undo
   expect(node.style.transform).toBe(''); expect(snackbar()).toBe(node); expect(rollback).not.toHaveBeenCalled();
   advance(170); act(() => node.querySelector('button').click()); expect(rollback).toHaveBeenCalledOnce();
 });
+it('reads the snackbar width only when horizontal swipe intent is established', () => {
+  show(); const node = snackbar();
+  const width = vi.fn(() => 320);
+  Object.defineProperty(node,'offsetWidth',{get:width});
+  pointer(node,'pointerdown',100,100);
+  expect(width).not.toHaveBeenCalled();
+  for (let x=111;x<=170;x++) pointer(window,'pointermove',x,100);
+  expect(width).toHaveBeenCalledOnce();
+  expect(node.style.transform).toContain('70px');
+  pointer(window,'pointercancel',170,100);
+  expect(node.style.transform).toBe('');
+  expect(rollback).not.toHaveBeenCalled();
+});
 it('timeout fades down a short distance, then removes only feedback', () => {
   show(); act(() => motions[0].onfinish()); advance(5000);
   const exit = motions[1];

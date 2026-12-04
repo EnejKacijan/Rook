@@ -1,3 +1,4 @@
+import { readQaRookState } from './read-qa-rook-state.mjs';
 import { openProfileArea } from './qa-current-navigation.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -76,7 +77,7 @@ assert.deepEqual(
   [firstExerciseIds[1], firstExerciseIds[0]],
   'fallback control uses the same local reorder mutation',
 );
-let stored = await page.evaluate(() => JSON.parse(localStorage.getItem('lift-v2-state')));
+let stored = await readQaRookState(page);
 assert.deepEqual(
   stored.program.days.find(day => day.id === originalDayIds[0]).exercises.map(exercise => exercise.id),
   firstExerciseIds,
@@ -94,8 +95,8 @@ assert.deepEqual(
   'weekday slots stay fixed after workout reorder',
 );
 
-await page.getByRole('button', { name: 'SAVE CHANGES' }).click();
-stored = await page.evaluate(() => JSON.parse(localStorage.getItem('lift-v2-state')));
+await page.getByRole('button', { name: 'SAVE TO WEEKLY PLAN' }).click();
+stored = await readQaRookState(page);
 const savedDays = [...stored.program.days]
   .sort((a, b) => ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].indexOf(a.weekday) - ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].indexOf(b.weekday));
 assert.deepEqual(savedDays.map(day => day.weekday), originalWeekdays);
@@ -229,6 +230,7 @@ await dragContext.close();
 
 const touchState = createReturningUserFixture(3);
 touchState.activeWorkout = null;
+touchState.program.source = 'ai-import';
 const touchContext = await browser.newContext({
   viewport: { width: 390, height: 844 },
   hasTouch: true,

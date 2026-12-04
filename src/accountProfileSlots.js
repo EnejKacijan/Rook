@@ -2,7 +2,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { blankState, hydrateStoredState, saveState } from './domain.js';
 import { ACCOUNT_SYNC_LEDGER_KEY, ensureAccountSyncLedger, readAccountSyncLedger } from './accountSyncOutbox.js';
 import { INSTALL_META_KEY, JOURNAL_KEY, PRIMARY_KEY, RECOVERY_KEY, forgetStorageSession,
-  readLocalState, withStorageTransaction } from './localStateStorage.js';
+  readLocalState, decodeStoredPrimary, portableStoredPrimary, withStorageTransaction } from './localStateStorage.js';
 import { materializeCloudProfile } from './accountSyncModel.js';
 import { ACCOUNT_SLOT_PREFIX, ACTIVE_PROFILE_SLOT_KEY, PROFILE_SLOT_PREFIX,
   PROFILE_SWITCH_JOURNAL_KEY, PROFILE_SWITCHING_KEY, SEPARATE_SLOT_PREFIX,
@@ -36,7 +36,7 @@ function validateSlot(slot) {
   if (!slot || slot.version !== 1 || !slot.profileId || !slot.bundle?.[PRIMARY_KEY]
     || slot.digest !== digest(JSON.stringify({ version: slot.version, profileId: slot.profileId,
       ownerUid: slot.ownerUid, marker: slot.marker, bundle: slot.bundle }))) fail('Saved profile archive needs review.');
-  const state = hydrateStoredState(JSON.parse(slot.bundle[PRIMARY_KEY]));
+  const state = hydrateStoredState(JSON.parse(decodeStoredPrimary(slot.bundle[PRIMARY_KEY])));
   if (state.profile.id !== slot.profileId || slot.marker?.profileId !== slot.profileId)
     fail('Saved profile identity does not match its archive.');
   if (slot.ownerUid) {
@@ -91,7 +91,9 @@ export function captureCurrentProfileSlot(storage, expectedProfileId) {
   const marker = activeProfileSlot(storage) || { version: 1, kind: 'account', profileId: expectedProfileId,
     authAppName: 'rook-sync' };
   if (marker.profileId !== expectedProfileId) fail('Active profile identity changed.');
-  return createSlot(expectedProfileId, ledger?.accountUid || null, marker, bundleFrom(storage));
+  const bundle = bundleFrom(storage);
+  bundle[PRIMARY_KEY] = portableStoredPrimary(bundle[PRIMARY_KEY], storage);
+  return createSlot(expectedProfileId, ledger?.accountUid || null, marker, bundle);
 }
 export function newSeparateProfileSlot(parentProfileId) {
   const state = blankState(), storage = memoryStorage();

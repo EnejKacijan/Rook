@@ -1,3 +1,4 @@
+import { indexedHistoryAvailable } from './workoutHistoryPersistence.js';
 import {coachWorkoutDayReference,requestedCoachWorkoutMinutes} from './coachWorkoutTimeRequest.js';
 import { assertStateShape, readLocalState, persistLocalState } from './localStateStorage.js';
 import {progressionHistory,isDeloadWorkout,normalProgressionHistory} from './progressionHistory.js';
@@ -2702,11 +2703,15 @@ export const stateForPersistence = (state) => {
 export const serializeState = (state) => JSON.stringify(stateForPersistence(state));
 export const saveState = (state, options = {}) => {
   try {
-    const raw = serializeState(state);
-    const defaults = blankState();
-    defaults.profile.id = state?.profile?.id;
-    if (raw === serializeState(defaults) && !['first-run:user-confirmed','profile-switch:user-confirmed'].includes(options.reason)) return false;
-    return persistLocalState(raw, { ...options, hydrate: hydrateStoredState });
+    const storage = options.storage ?? globalThis.localStorage;
+    const input = indexedHistoryAvailable(storage) ? stateForPersistence(state) : serializeState(state);
+    if (!state?.profile?.onboardingComplete && !state?.program && !state?.activeWorkout && !state?.workouts?.length) {
+      const defaults = blankState();
+      defaults.profile.id = state?.profile?.id;
+      if ((typeof input === 'string' ? input : JSON.stringify(input)) === serializeState(defaults) &&
+          !['first-run:user-confirmed','profile-switch:user-confirmed'].includes(options.reason)) return false;
+    }
+    return persistLocalState(input, { ...options, storage, hydrate: hydrateStoredState });
   } catch {
     return false;
   }

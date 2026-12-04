@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import { blankState, serializeState, hydrateStoredState, readStartupState, saveState } from './domain.js';
 import { dataReliabilityFixture } from './dataReliability.fixture.js';
-import { PRIMARY_KEY as P, INSTALL_META_KEY as M, RECOVERY_KEY as B, JOURNAL_KEY as J, MAX_RECOVERY_CHARS, persistLocalState, readLocalState, readRecovery, restoreLocalCheckpoint, checkpointCurrentLocalState, deleteLocalState, storageDiagnostics, inspectStorageProtection, forgetStorageSession, withStorageTransaction } from './localStateStorage.js';
+import { PRIMARY_KEY as P, INSTALL_META_KEY as M, RECOVERY_KEY as B, JOURNAL_KEY as J, MAX_RECOVERY_CHARS, persistLocalState, readLocalState, decodeStoredPrimary, readLocalSyncSnapshot, isLocalSyncSnapshotCurrent, isPersistedReplacement, readRecovery, restoreLocalCheckpoint, checkpointCurrentLocalState, deleteLocalState, storageDiagnostics, inspectStorageProtection, forgetStorageSession, withStorageTransaction } from './localStateStorage.js';
 import { commitPreparedRestore } from './backup.js';
 import { beginRestoreTransaction, recoverInterruptedRestore } from './restoreTransaction.js';
 import { FIRST_RUN_ACCOUNT_CLAIM_KEY, writeFirstRunAccountClaim } from './firstRunAccountClaim.js';
@@ -103,9 +103,55 @@ it.each([2,3])('schema %i migration is idempotent and old bytes remain the recov
   expect(first.status).toBe('ready');expect(hydrateStoredState(first.state)).toEqual(first.state);expect(storage.getItem(P)).toBe(old);
   first.state.profile.name+=' edited';expect(save(storage,first.state)).toBe(true);expect(readRecovery(storage,hydrateStoredState).raw).toBe(old);
 });
-it.each([M,B,P])('quota failure at %s keeps the prior primary and never reports saved',key=>{
+it.each([[M,'metadata'],[B,'checkpoint'],[P,'primary']])('a blocked %s write keeps the prior data and never reports saved',(key,writeStage)=>{
   const storage=new MemoryStorage([[P,raw]]);readStartupState(storage);const set=storage.setItem.bind(storage);storage.setItem=(k,v)=>{if(k===key)throw new DOMException('full','QuotaExceededError');set(k,v);};
-  fixture.profile.name+=' changed';expect(save(storage)).toBe(false);expect(storage.getItem(P)).toBe(raw);expect(storageDiagnostics(storage).outcome).toBe('quota-error');
+  fixture.profile.name+=' changed';expect(save(storage)).toBe(false);expect(decodeStoredPrimary(storage.getItem(P))).toBe(raw);expect(storageDiagnostics(storage)).toMatchObject({outcome:'quota-error',writeStage});
+});
+it.each([[M,'metadata'],[B,'checkpoint'],[P,'primary']])('writes within the same quota when %s reaches capacity',(key,stage)=>{
+  const storage=new MemoryStorage([[P,raw]]);readStartupState(storage);
+  const set=storage.setItem.bind(storage);
+  const rejected=[];
+  const headroom=stage==='metadata'?0:stage==='checkpoint'?1024:32768;
+  const capacity=raw.length+headroom;
+  storage.setItem=(k,v)=>{
+    const used=[...storage.values].reduce((sum,[name,value])=>sum+(name===k?0:value.length),0);
+    if(used+v.length>capacity){rejected.push(k);throw new DOMException('full','QuotaExceededError');}
+    set(k,v);
+  };
+  if(stage==='primary')fixture.activeWorkout.sessionNote='Exercise notes · počitek. '.repeat(3600);
+  else fixture.profile.name+=' changed';
+  expect(save(storage)).toBe(true);
+  expect(rejected).toEqual([key]);
+  expect(storage.getItem(P).length).toBeLessThan(raw.length);
+  expect(decodeStoredPrimary(storage.getItem(P))).toBe(serializeState(fixture));
+  expect(storageDiagnostics(storage)).toMatchObject({outcome:'saved',writeStage:null});
+  expect(readRecovery(storage,hydrateStoredState).raw).toBe(raw);
+  expect(readStartupState(storage).state).toEqual(hydrateStoredState(fixture));
+  const snapshot=readLocalSyncSnapshot(storage,hydrateStoredState);
+  expect(snapshot.raw).toBe(serializeState(fixture));
+  expect(isLocalSyncSnapshotCurrent(snapshot,storage)).toBe(true);
+  expect(checkpointCurrentLocalState(storage,hydrateStoredState).profileId).toBe(fixture.profile.id);
+  expect(readRecovery(storage,hydrateStoredState).raw).toBe(snapshot.raw);
+  storage.values.set(P,snapshot.raw);
+  expect(isLocalSyncSnapshotCurrent(snapshot,storage)).toBe(false);
+});
+
+it('stores a big existing profile losslessly and restores with the same replacement receipt',()=>{
+  const storage=new MemoryStorage([[P,raw]]);readStartupState(storage);
+  // Use many independent logs as a real history, including non-ASCII text.
+  const workout=fixture.workouts[0];
+  fixture.workouts=Array.from({length:220},(_,index)=>({...workout,id:'history-'+index,sessionNote:'Teža in počitek'}));
+  const serialized=serializeState(fixture);
+  expect(serialized.length).toBeGreaterThan(1024*1024);
+  expect(save(storage,fixture,{reason:'backup-restore:user-confirmed',replacement:true})).toBe(true);
+  expect(storage.getItem(P).length).toBeLessThan(serialized.length/3);
+  expect(isPersistedReplacement(serialized,storage)).toBe(true);
+  expect(readStartupState(storage).state.workouts).toHaveLength(220);
+  const prior=storage.getItem(P), recover=storage.getItem(B);
+  storage.values.set(P,prior.slice(0,-6));storage.ops=[];
+  expect(readStartupState(storage)).toMatchObject({status:'error',code:'primary-invalid',recovery:{generation:0}});
+  expect(storage.getItem(B)).toBe(recover);
+  expect(writes(storage)).toEqual([]);
 });
 it('final metadata failure is not a false data failure after verified primary commit',()=>{
   const storage=new MemoryStorage([[P,raw]]);readStartupState(storage);const set=storage.setItem.bind(storage);let calls=0;storage.setItem=(k,v)=>{if(k===M&&++calls===2)throw new Error('metadata full');set(k,v);};

@@ -121,9 +121,18 @@ it.each(['body','handle'])('direct %s removal exits continuously, has no action 
  const row=host.querySelectorAll('[data-swipe-row]')[1];row.getBoundingClientRect=()=>({width:320,height:64});
  const target=row.querySelector(origin==='body'?'.plan-editor-heading':'[data-reorder-kind]');
  touch('touchstart',target,290);touch('touchmove',target,110);
- expect(row.querySelector('[data-swipe-content]').style.transform).toContain('-180px');expect(draft.current.read().program).toEqual(before);
+ act(()=>vi.advanceTimersToNextFrame());
+ const trackedTransform=row.querySelector('[data-swipe-content]').style.transform;
+ expect(trackedTransform).toContain('-180px');expect(draft.current.read().program).toEqual(before);
  expect(row.querySelector('[data-swipe-action]')).toBeNull();expect(row.querySelector('.swipe-remove-background').textContent).toBe('');
+ const measure=Element.prototype.getBoundingClientRect;
+ const exitStartingPositions=[];
+ vi.spyOn(Element.prototype,'getBoundingClientRect').mockImplementation(function(){
+  if(this.hasAttribute('data-row-exit'))exitStartingPositions.push(this.querySelector('[data-swipe-content]').style.transform);
+  return measure.call(this);
+ });
  touch('touchend',target,110);touch('touchend',target,110);expect(row.isConnected).toBe(false);const exit=host.querySelector('[data-row-exit]');expect(exit.querySelector('[data-swipe-content]').style.transform).toContain('-320px');expect(exit.hasAttribute('data-removing')).toBe(true);expect(draft.current.read().program.days[0].exercises).toHaveLength(2);expect(exit.querySelector('[data-reorder-kind], [id], [data-swipe-fallback]')).toBeNull();
+ expect(exitStartingPositions).toEqual([trackedTransform]);
  act(()=>vi.advanceTimersByTime(200));expect(row.isConnected).toBe(false);expect(source).toEqual(persisted);
  click(button('Undo'));expect(draft.current.read().program).toEqual(before);
 });

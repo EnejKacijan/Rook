@@ -32,6 +32,17 @@ it('pans only while zoomed and clamps at viewport bounds',()=>{
  controller.zoom(2);pointer('pointerdown',100);pointer('pointermove',1000,2000);frame();expect(value('x')).toBe('200px');expect(value('y')).toBe('300px');pointer('pointerup',1000,2000);
  controller.zoom(0);expect(value('scale')).toBe('1');expect(value('x')).toBe('0px');expect(value('y')).toBe('0px');controller.zoom(20);expect(controller.scale).toBe(4);
 });
+it('uses the same measured stage bounds throughout a pinch and a pan',()=>{
+ const bounds=vi.spyOn(stage,'getBoundingClientRect');
+ pointer('pointerdown',100,200,1);pointer('pointerdown',250,200,2);
+ for(let i=0;i<60;i++)pointer('pointermove',260+i*2,200,2);
+ frame();expect(bounds).toHaveBeenCalledTimes(2);expect(controller.scale).toBeGreaterThan(1.7);
+ pointer('pointerup',378,200,2);pointer('pointerup',100,200,1);
+ pointer('pointerdown',150,150,1);
+ for(let i=0;i<60;i++)pointer('pointermove',150+i,150+i,1);
+ frame();expect(bounds).toHaveBeenCalledTimes(3);
+ pointer('pointerup',209,209,1);
+});
 it('supports arrows, larger Shift steps and Home/End without live pointer announcements',()=>{
  const key=(key,shiftKey=false)=>divider.dispatchEvent(new KeyboardEvent('keydown',{key,shiftKey,cancelable:true}));key('ArrowRight');expect(value('position')).toBe('51%');key('ArrowLeft',true);expect(value('position')).toBe('41%');key('End');expect(value('position')).toBe('100%');key('Home');expect(value('position')).toBe('0%');
 });
