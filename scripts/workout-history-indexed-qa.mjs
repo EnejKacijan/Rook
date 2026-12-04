@@ -218,7 +218,12 @@ async function configure(browser, url, raw, { saturate = false, disabled = false
   }, { primary: PRIMARY, database: DB_NAME, store: DB_STORE, seed: raw, saturate, disabled });
   const page = await context.newPage();
   const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', error => {
+    // WebKit can report our deliberate third-party request block as a
+    // page error when a production build tries anonymous account setup.
+    if (/identitytoolkit\.googleapis\.com\/v1\/accounts:signUp\?\S+ due to access control checks\.?$/.test(error.message)) return;
+    errors.push(error.message);
+  });
   page.setDefaultTimeout(15000);
   await page.clock.setFixedTime(fixedDate);
   await page.goto(url);
