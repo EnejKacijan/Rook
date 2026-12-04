@@ -1,4 +1,4 @@
-const CACHE = 'rook-v13';
+const CACHE = 'rook-v14';
 const APP_SHELL = ['/manifest.webmanifest', '/icon.svg'];
 
 async function precacheCurrentBuild() {

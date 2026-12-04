@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { gzipSync } from 'node:zlib';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import { preview } from 'vite';
 import { webkit, devices } from 'playwright-core';
 
 import { AIService } from '../src/aiService.js';
 import { blankState, hydrateStoredState, isoDay, startWorkout, weekday } from '../src/domain.js';
 import { applyWorkoutToday, proposeWorkoutToday } from '../src/useWorkoutToday.js';
+import { readIndexedCheckpoint } from '../src/workoutHistoryPersistence.js';
+import { readRecovery } from '../src/localStateStorage.js';
 
 // Run after npm run build, or set ROOK_HISTORY_QA_URL to a running build.
 // The fixtures and storage probes run in isolated WebKit contexts.
@@ -119,13 +121,23 @@ async function readPrimary(page) {
   return page.evaluate(key => localStorage.getItem(key), PRIMARY);
 }
 
-async function snapshot(page) {
-  const raw = await readPrimary(page);
+function indexedSnapshot(raw) {
   assert(raw?.startsWith(SPLIT_PREFIX), 'Expected an indexed history primary');
-  const data = JSON.parse(raw.slice(SPLIT_PREFIX.length));
+  const encoded = raw.slice(SPLIT_PREFIX.length);
+  const packed = encoded.startsWith('gz:') ? JSON.parse(encoded.slice(3)) : null;
+  const unpacked = packed ? gunzipSync(Buffer.from(packed.payload, 'base64')) : null;
+  if (packed) {
+    assert.equal(unpacked.length, packed.bytes);
+    assert.equal(createHash('sha256').update(unpacked).digest('hex'), packed.checksum);
+  }
+  const data = JSON.parse(unpacked?.toString('utf8') ?? encoded);
   assert(data.state && Array.isArray(data.refs) && Array.isArray(data.pending));
   assert(!Object.hasOwn(data.state, 'workouts'), 'Completed workouts must be outside the main state');
   return { raw, ...data };
+}
+
+async function snapshot(page) {
+  return indexedSnapshot(await readPrimary(page));
 }
 
 async function dbRows(page) {
@@ -384,6 +396,138 @@ async function testInterruptedCommit(browser, url) {
   } finally { await context.close(); }
 }
 
+
+const PRESSURE_PADDING = 'rook-qa-extra-origin-data';
+const RECOVERY = 'rook-recovery-v1';
+
+function largeCoachHistory() {
+  const replay = 'Add a controlled warm-up and rest between your work sets. '.repeat(16);
+  return Array.from({ length: 560 }, (_, index) => {
+    const details = Array.from({ length: 19 }, (_, part) =>
+      createHash('sha256').update('coach QA ' + index + ':' + part).digest('hex')).join(' ');
+    return { id: 'coach-qa-' + index, conversationId: 'coach-qa', user: 'Review my gym session.',
+      createdAt: fixedDate.getTime() - (index + 1) * 60_000, reply: { text: replay + details } };
+  });
+}
+
+async function fillStorageAfterMigration(page, headroom) {
+  return page.evaluate(({ key, headroom }) => {
+    let available = 0, rejected = 6 * 1024 * 1024;
+    let quotaExceptions = 0;
+    while (rejected - available > 1) {
+      const probe = Math.floor((rejected + available) / 2);
+      try {
+        localStorage.setItem(key, 'x'.repeat(probe));
+        available = probe;
+      } catch (error) {
+        if (error.name !== 'QuotaExceededError') throw error;
+        rejected = probe;
+        quotaExceptions++;
+      }
+    }
+    const padding = available - headroom;
+    localStorage.setItem(key, 'x'.repeat(padding));
+    window.__rookQaPressureWriteErrors = [];
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      try { return setItem.call(this, key, value); }
+      catch (error) {
+        if (error.name === 'QuotaExceededError' && this === localStorage) window.__rookQaPressureWriteErrors.push(key);
+        throw error;
+      }
+    };
+    return { padding, quotaExceptions };
+  }, { key: PRESSURE_PADDING, headroom });
+}
+
+function legacyRecovery(state) {
+  const packed = JSON.parse(packLegacy(JSON.stringify(state)).slice('rook-gzip-v1:'.length));
+  return JSON.stringify({ version: 1, schemaVersion: state.schemaVersion, generation: 0,
+    createdAt: fixedDate.toISOString(), encoding: 'gzip-base64', ...packed });
+}
+
+async function testQuotaAfterMigration(browser, url, headroom, { large = false } = {}) {
+  const fixture = makeHistory(8);
+  if (large) fixture.conversations = largeCoachHistory();
+  const { context, page, errors } = await configure(browser, url, packLegacy(JSON.stringify(fixture)));
+  try {
+    const before = await migrated(page);
+    if (large) {
+      assert(JSON.stringify(before.state).length > 1024 * 1024, 'Large current state stays outside completed workout history');
+      assert.deepEqual(before.state.conversations, fixture.conversations);
+    }
+    const previousRows = await dbRows(page);
+    assertSavedHistory(before, previousRows, fixture.workouts);
+    const olderRecovery = large ? legacyRecovery({ ...fixture, conversations: fixture.conversations.slice(0, 220) }) : null;
+    if (olderRecovery) await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), { key: RECOVERY, raw: olderRecovery });
+
+    // Fill the now-migrated origin, so the space reclaimed by moving legacy
+    // history into IndexedDB cannot make this case pass on its own.
+    const { padding, quotaExceptions } = await fillStorageAfterMigration(page, headroom);
+    assert(quotaExceptions > 0 && padding > 0, 'Actual WebKit quota reached');
+    const beforeClick = await readPrimary(page);
+    assert(beforeClick.startsWith(SPLIT_PREFIX));
+    // Exercise the checkpoint write as well as the next workout state write.
+    await page.clock.setFixedTime(new Date(fixedDate.getTime() + 61_000));
+    await context.setOffline(true);
+    await page.getByRole('button', { name: 'START WORKOUT', exact: true }).click();
+    const screen = page.locator('.workout-screen');
+    const quotaMessage = page.getByText('ROOK is out of local storage space.', { exact: false });
+    await screen.or(quotaMessage).waitFor();
+    const failedWrites = await page.evaluate(() => window.__rookQaPressureWriteErrors);
+    assert(await screen.isVisible(), 'The indexed workout starts with ' + headroom + ' bytes of origin headroom: ' + failedWrites.join(', '));
+    const started = await snapshot(page);
+    const savedRecovery = await page.evaluate(key => localStorage.getItem(key), RECOVERY);
+    if (olderRecovery) {
+      assert(failedWrites.includes(RECOVERY), 'The current checkpoint cannot fit even after compaction');
+      assert.equal(savedRecovery, olderRecovery, 'Preserves the verified older recovery snapshot');
+      const verified = readRecovery({ getItem: () => savedRecovery }, hydrateStoredState);
+      assert.deepEqual(verified.state.workouts.map(workout => workout.id), before.refs.map(([id]) => id));
+      assert.deepEqual(started.state.conversations, fixture.conversations);
+    } else {
+      const checkpoint = readIndexedCheckpoint(savedRecovery);
+      assert.deepEqual(indexedSnapshot(checkpoint.primary).refs.map(([id]) => id), before.refs.map(([id]) => id));
+    }
+    assert.equal(started.state.activeWorkout.originalScheduledDate, '2026-12-02');
+    assert.equal(started.state.activeWorkout.canonicalPlanDate, '2026-12-03');
+    assert.deepEqual(started.refs, before.refs);
+    assert.deepEqual(await dbRows(page), previousRows);
+
+    await page.getByRole('button', { name: 'Log set 1', exact: true }).click();
+    await page.getByRole('button', { name: 'Undo logged set 1', exact: true }).waitFor();
+    const logged = await snapshot(page);
+    assert.equal(logged.state.activeWorkout.exercises[0].sets[0].completed, true);
+    assert.deepEqual(logged.refs, before.refs);
+
+    await context.setOffline(false);
+    await page.reload();
+    await page.getByRole('button', { name: 'RESUME WORKOUT', exact: true }).click();
+    await page.getByRole('button', { name: 'Undo logged set 1', exact: true }).waitFor();
+    assert.deepEqual((await snapshot(page)).refs, before.refs);
+    assert.deepEqual(await dbRows(page), previousRows);
+    assert.equal(await page.evaluate(key => localStorage.getItem(key).length, PRESSURE_PADDING), padding,
+      'Quota recovery must not delete unrelated origin data');
+
+    await context.setOffline(true);
+    await page.getByRole('button', { name: 'Finish', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'FINISH ANYWAY', exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector('.workout-screen'));
+    const finished = await snapshot(page);
+    assert(!finished.state.activeWorkout);
+    if (large) assert.deepEqual(finished.state.conversations, fixture.conversations);
+    assert.equal(finished.refs.length, previousRows.length + 1);
+    assert.deepEqual(finished.refs.filter(([id]) => before.refs.some(([old]) => old === id)), before.refs);
+    await waitForWrites(page, 1);
+    const committed = await dbRows(page);
+    const knownRows = new Set(previousRows.map(record => record.key));
+    assert.deepEqual(committed.filter(record => knownRows.has(record.key)), previousRows);
+    const added = committed.find(record => !knownRows.has(record.key));
+    assert.equal(added.workout.exercises[0].sets[0].completed, true);
+    assert.deepEqual(errors, []);
+    console.log('PASS WebKit ' + (large ? 'large state, ' : '') + 'quota after migration with ' + headroom + ' bytes of headroom: offline start/set/finish, resume, prior history and unrelated data preserved');
+  } finally { await context.close(); }
+}
+
 const suppliedUrl = process.env.ROOK_HISTORY_QA_URL;
 const server = suppliedUrl ? null : await preview({
   build: { outDir: process.env.ROOK_HISTORY_QA_DIST || 'dist' },
@@ -397,6 +541,10 @@ try {
   if (mode === 'all' || mode === 'gzip') await testCompactUpgrade(browser, url);
   if (mode === 'all' || mode === 'unavailable') await testUnavailableBeforeMigration(browser, url);
   if (mode === 'all' || mode === 'interrupted') await testInterruptedCommit(browser, url);
+  if (mode === 'all' || mode === 'pressure') {
+    for (const headroom of [2048, 0]) await testQuotaAfterMigration(browser, url, headroom);
+    await testQuotaAfterMigration(browser, url, 2048, { large: true });
+  }
 } finally {
   await browser.close();
   if (server) await new Promise(resolve => server.httpServer.close(resolve));

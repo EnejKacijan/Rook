@@ -1,9 +1,9 @@
 import { buildIndexedPrimary, clearIndexedHistory, flushIndexedWorkouts, indexedHistoryAvailable, isIndexedCheckpoint,
   isIndexedPrimary, makeIndexedCheckpoint, prepareIndexedHistory, readIndexedCheckpoint, readIndexedPrimary,
-  stageIndexedWorkouts } from './workoutHistoryPersistence.js';
+  stageIndexedWorkouts, compactIndexedPrimary, compactIndexedCheckpoint, expandIndexedPrimary,
+  isCompactIndexedPrimary } from './workoutHistoryPersistence.js';
+import { packStoredText, unpackStoredText } from './storageTextCompression.js';
 import {STREAK_PRESENTATION_KEY} from './trainingStreak.js';
-import { gzipSync, gunzipSync, strToU8, strFromU8 } from 'fflate';
-import { sha256 } from '@noble/hashes/sha2.js';
 import {assertWorkoutTemplates} from './workoutTemplateSchema.js';
 import {intentionalNoPlan} from './trainingStyle.js';
 import { FIRST_RUN_ACCOUNT_CLAIM_KEY } from './firstRunAccountClaim.js';
@@ -16,7 +16,6 @@ export const INSTALL_META_KEY = 'rook-install-meta-v1';
 export const RECOVERY_KEY = 'rook-recovery-v1';
 export const JOURNAL_KEY = 'rook-restore-journal-v1';
 export const MAX_RECOVERY_CHARS = 524288;
-const MAX_RAW_BYTES = 16 * 1024 * 1024;
 const CHECKPOINT_INTERVAL = 60000;
 const COMPACT_PRIMARY_AT = 1024 * 1024;
 const COMPACT_PRIMARY_PREFIX = 'rook-gzip-v1:';
@@ -28,7 +27,6 @@ const savedListeners = new Set();
 let lastDiagnostic = {};
 const stamp = () => new Date().toISOString();
 const fail = (code) => { throw Object.assign(new Error(`Saved ROOK data could not be safely loaded or written (${code}).`), { code }); };
-const hash = bytes => Array.from(sha256(bytes), n => n.toString(16).padStart(2, '0')).join('');
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 // Cheap, lossless shape checks on writes; full migrations run at hydration and
@@ -151,28 +149,9 @@ function hasLegacyUseEvidence(storage) {
   return false;
 }
 
-function packJson(raw, level = 1) {
-  const bytes = strToU8(raw);
-  if (bytes.length > MAX_RAW_BYTES) return null;
-  const compressed = gzipSync(bytes, { level, mtime: 0 });
-  let binary = '';
-  for (let i = 0; i < compressed.length; i += 8192) binary += String.fromCharCode(...compressed.subarray(i, i + 8192));
-  return { bytes: bytes.length, checksum: hash(bytes), payload: btoa(binary) };
-}
-
-function unpackJson(envelope, errorCode) {
-  const { bytes: length, checksum, payload } = envelope;
-  if (!Number.isSafeInteger(length) || length < 1 || length > MAX_RAW_BYTES || typeof payload !== 'string') fail(errorCode);
-  const packed = Uint8Array.from(atob(payload), c => c.charCodeAt(0));
-  if (packed.length < 18 || new DataView(packed.buffer).getUint32(packed.length - 4, true) !== length) fail(errorCode);
-  const bytes = gunzipSync(packed, { out: new Uint8Array(length) });
-  if (hash(bytes) !== checksum) fail(errorCode);
-  return strFromU8(bytes);
-}
-
 const compactPrimary = stored => stored?.startsWith(COMPACT_PRIMARY_PREFIX);
-function encodeStoredPrimary(raw) {
-  const packed = packJson(raw);
+function encodeStoredPrimary(raw, level = 1) {
+  const packed = packStoredText(raw, level);
   if (!packed) return raw;
   const stored = COMPACT_PRIMARY_PREFIX + JSON.stringify(packed);
   return stored.length < raw.length ? stored : raw;
@@ -182,7 +161,7 @@ export function decodeStoredPrimary(stored, storage = globalThis.localStorage) {
   if (isIndexedPrimary(stored)) return JSON.stringify(readIndexedPrimary(stored, storage));
   if (!compactPrimary(stored)) return stored;
   try {
-    return unpackJson(JSON.parse(stored.slice(COMPACT_PRIMARY_PREFIX.length)), 'primary-invalid');
+    return unpackStoredText(JSON.parse(stored.slice(COMPACT_PRIMARY_PREFIX.length)), 'primary-invalid');
   } catch { fail('primary-invalid'); }
 }
 
@@ -205,14 +184,21 @@ export async function initializeWorkoutHistory(storage, hydrate, options) {
   const archive = buildIndexedPrimary(storage, state, primary);
   if (archive.pending.size || storage.getItem(PRIMARY_KEY) !== primary || storage.getItem(INSTALL_META_KEY) !== metadata ||
       storage.getItem(JOURNAL_KEY) !== null || parseMeta(metadata)?.deletePending) return;
-  storage.setItem(PRIMARY_KEY, archive.raw);
-  if (storage.getItem(PRIMARY_KEY) !== archive.raw) fail('write-verification-failed');
+  let stored = preferredPrimary(archive.raw, primary, true);
+  try { storage.setItem(PRIMARY_KEY, stored); }
+  catch (error) {
+    if (!quotaExceeded(error)) throw error;
+    const smaller = compactIndexedPrimary(stored, 6);
+    if (smaller === stored) throw error;
+    storage.setItem(PRIMARY_KEY, stored = smaller);
+  }
+  if (storage.getItem(PRIMARY_KEY) !== stored) fail('write-verification-failed');
 }
 
 function checkpointForPrimary(primary, generation, storage) {
   if (isIndexedPrimary(primary)) {
     readIndexedPrimary(primary, storage);
-    return makeIndexedCheckpoint(primary, generation, stamp());
+    return compactIndexedCheckpoint(makeIndexedCheckpoint(expandIndexedPrimary(primary), generation, stamp()));
   }
   const raw = decodeStoredPrimary(primary, storage);
   return encodeCheckpoint(raw, JSON.parse(raw).schemaVersion, generation);
@@ -220,7 +206,7 @@ function checkpointForPrimary(primary, generation, storage) {
 
 function encodeCheckpoint(raw, schemaVersion, generation) {
   const pack = level => {
-    const packed = packJson(raw, level);
+    const packed = packStoredText(raw, level);
     if (!packed) fail('recovery-too-large');
     return JSON.stringify({ version: 1, schemaVersion, generation, createdAt: stamp(), encoding: 'gzip-base64', ...packed });
   };
@@ -242,7 +228,7 @@ export function readRecovery(storage, hydrate) {
     if (raw.length > MAX_RECOVERY_CHARS) fail('recovery-invalid');
     const e = JSON.parse(raw);
     if (e.version !== 1 || e.encoding !== 'gzip-base64' || !Number.isSafeInteger(e.generation) || e.generation < 0 || !Number.isFinite(Date.parse(e.createdAt))) fail('recovery-invalid');
-    const value = unpackJson(e, 'recovery-invalid'), state = decode(value, hydrate);
+    const value = unpackStoredText(e, 'recovery-invalid'), state = decode(value, hydrate);
     if (e.schemaVersion !== JSON.parse(value).schemaVersion) fail('recovery-invalid');
     return { raw: value, state, generation: e.generation, createdAt: e.createdAt };
   } catch { fail('recovery-invalid'); }
@@ -256,7 +242,7 @@ export function checkpointCurrentLocalState(storage = globalThis.localStorage, h
   const primary = storage.getItem(PRIMARY_KEY);
   const generation = current.generation;
   const envelope = checkpointForPrimary(primary, generation, storage);
-  storage.setItem(RECOVERY_KEY, envelope);
+  writeCheckpoint(storage, envelope);
   const verified = readRecovery(storage, hydrate);
   if (verified?.raw !== decodeStoredPrimary(primary, storage) || verified.generation !== generation) fail('checkpoint-verification-failed');
   return { generation, profileId: current.state.profile.id };
@@ -318,6 +304,33 @@ export function isLocalSyncSnapshotCurrent(snapshot, storage = globalThis.localS
   } catch { return false; }
 }
 
+const quotaExceeded = error => error?.name === 'QuotaExceededError';
+
+function preferredPrimary(candidate, prior, indexed) {
+  if (indexed) return isCompactIndexedPrimary(prior) || compactPrimary(prior) || candidate.length >= COMPACT_PRIMARY_AT
+    ? compactIndexedPrimary(candidate) : candidate;
+  return compactPrimary(prior) || candidate.length >= COMPACT_PRIMARY_AT ? encodeStoredPrimary(candidate) : candidate;
+}
+
+function writeCheckpoint(storage, checkpoint) {
+  try { storage.setItem(RECOVERY_KEY, checkpoint); }
+  catch (error) {
+    if (!quotaExceeded(error) || !isIndexedCheckpoint(checkpoint)) throw error;
+    const smaller = compactIndexedCheckpoint(checkpoint, 6);
+    if (smaller === checkpoint) throw error;
+    storage.setItem(RECOVERY_KEY, smaller);
+  }
+}
+
+function replaceWithSmaller(storage, key, expected, smaller) {
+  if (smaller.length >= expected.length) return false;
+  if (storage.getItem(key) !== expected) fail('state-changed');
+  try { storage.setItem(key, smaller); }
+  catch (error) { if (quotaExceeded(error)) return false; throw error; }
+  if (storage.getItem(key) !== smaller) fail('write-verification-failed');
+  return true;
+}
+
 function writeMeta(storage, meta) { storage.setItem(INSTALL_META_KEY, JSON.stringify(meta)); }
 
 export function persistLocalState(source, { storage, hydrate, reason = 'user-change', replacement = false, preserveRecovery = false, expectedGeneration } = {}) {
@@ -333,7 +346,8 @@ export function persistLocalState(source, { storage, hydrate, reason = 'user-cha
     try { meta = parseMeta(storage.getItem(INSTALL_META_KEY)); } catch (error) { if (!replacement) throw error; }
     if (meta?.deletePending && !replacement) fail('delete-incomplete');
     if (!replacement && storage.getItem(JOURNAL_KEY) !== null) fail('restore-in-progress');
-    let prior = storage.getItem(PRIMARY_KEY);
+    const originalPrior = storage.getItem(PRIMARY_KEY);
+    let prior = originalPrior;
     const session = sessions.get(storage);
     let priorJson;
     const readPriorJson = () => priorJson ??= (session?.raw === prior && session?.serialized) || decodeStoredPrimary(prior, storage);
@@ -359,6 +373,8 @@ export function persistLocalState(source, { storage, hydrate, reason = 'user-cha
     if (!isIndexedPrimary(prior) && archive?.pending.size > 1) archive = null;
     const stillCurrent = stored => !parseMeta(storage.getItem(INSTALL_META_KEY))?.deletePending && storage.getItem(PRIMARY_KEY) === stored;
     const candidate = archive?.raw ?? json();
+    const preferred = !replacement && archive && isCompactIndexedPrimary(prior) && expandIndexedPrimary(prior) === candidate
+      ? prior : preferredPrimary(candidate, prior, Boolean(archive));
     // An initialized app cannot autosave a default state over established data.
     let previous;
     if (prior !== null && prior !== candidate && !replacement) {
@@ -370,8 +386,8 @@ export function persistLocalState(source, { storage, hydrate, reason = 'user-cha
       assertContinuity(session?.continuity || continuity(previous), continuity(parsed));
     }
     if (!replacement && meta?.profileInitialized && !parsed.profile.onboardingComplete) fail('profile-reset-blocked');
-    if (meta?.everInitialized && (prior === candidate || !archive && session?.raw === prior && session?.serialized === candidate)) {
-      if (archive) flushIndexedWorkouts(storage, archive.pending, () => stillCurrent(candidate));
+    if (meta?.everInitialized && (prior === preferred || !archive && session?.raw === prior && session?.serialized === candidate)) {
+      if (archive) flushIndexedWorkouts(storage, archive.pending, () => stillCurrent(prior));
       sessions.set(storage, { ...session, raw: prior });
       return true;
     }
@@ -380,19 +396,32 @@ export function persistLocalState(source, { storage, hydrate, reason = 'user-cha
     // Explicit replacement may intentionally import an uninitialized profile.
     const profileInitialized = replacement ? Boolean(parsed.profile.onboardingComplete) : meta?.profileInitialized ?? session?.continuity?.initialized ?? previous?.profile?.onboardingComplete;
     const nextMeta = { ...meta, version: 1, everInitialized: true, profileInitialized, generation, committedGeneration: meta?.committedGeneration ?? (meta?.writePending ? 0 : meta?.generation || 0), appVersion: version, build, schemaVersion: parsed.schemaVersion, serializedChars: candidate.length, lastWriteReason: reason, writePending: true, deletePending: false };
-    // A full store can reject even the intent marker or checkpoint. Repack
-    // the same verified primary atomically before retrying those writes.
+    // Repack the current verified primary and recovery records in place.
+    // Both replacements are lossless and must shrink to free space.
+    const reclaimSpace = () => {
+      let reclaimed = false;
+      if (prior !== null) {
+        const indexed = isIndexedPrimary(prior);
+        const serialized = indexed ? null : readPriorJson();
+        const packed = indexed ? compactIndexedPrimary(prior, 6) : encodeStoredPrimary(serialized, 6);
+        if (replaceWithSmaller(storage, PRIMARY_KEY, prior, packed)) {
+          sessions.set(storage, { ...sessions.get(storage), raw: packed, ...(serialized && { serialized }) });
+          prior = packed;
+          reclaimed = true;
+        }
+      }
+      const recovery = storage.getItem(RECOVERY_KEY);
+      let packedRecovery = recovery;
+      if (isIndexedCheckpoint(recovery)) {
+        try { packedRecovery = compactIndexedCheckpoint(recovery, 6); }
+        catch (error) { if (error?.code !== 'recovery-invalid') throw error; }
+      }
+      if (recovery !== null && replaceWithSmaller(storage, RECOVERY_KEY, recovery, packedRecovery)) reclaimed = true;
+      return reclaimed;
+    };
     const writeBeforePrimary = write => {
       try { write(); } catch (error) {
-        if (error?.name !== 'QuotaExceededError' || replacement || prior === null || compactPrimary(prior) || isIndexedPrimary(prior)) throw error;
-        const serialized = readPriorJson();
-        const packed = encodeStoredPrimary(serialized);
-        if (packed === prior) throw error;
-        if (storage.getItem(PRIMARY_KEY) !== prior) fail('state-changed');
-        storage.setItem(PRIMARY_KEY, packed);
-        if (storage.getItem(PRIMARY_KEY) !== packed) fail('write-verification-failed');
-        sessions.set(storage, { ...sessions.get(storage), raw: packed, serialized });
-        prior = packed;
+        if (!quotaExceeded(error) || replacement || !reclaimSpace()) throw error;
         write();
       }
     };
@@ -409,16 +438,26 @@ export function persistLocalState(source, { storage, hydrate, reason = 'user-cha
         if (!replacement) throw error;
       }
       if (checkpoint) {
-        writeBeforePrimary(() => storage.setItem(RECOVERY_KEY, checkpoint));
+        try { writeBeforePrimary(() => writeCheckpoint(storage, checkpoint)); }
+        catch (error) {
+          if (!quotaExceeded(error) || replacement) throw error;
+          // Reaching the quota may delay a periodic checkpoint, provided
+          // a verified recovery copy of this profile is already durable.
+          let savedRecovery;
+          try { savedRecovery = readRecovery(storage, hydrate); } catch { throw error; }
+          if (savedRecovery?.state.profile.id !== parsed.profile.id || !hasEstablishedData(savedRecovery.state)) throw error;
+        }
         checkpointAt = Date.now();
       }
     }
     writeStage = 'primary';
-    let stored = !archive && (compactPrimary(prior) || candidate.length >= COMPACT_PRIMARY_AT) ? encodeStoredPrimary(candidate) : candidate;
+    let stored = prior === originalPrior ? preferred : preferredPrimary(candidate, prior, Boolean(archive));
     try { storage.setItem(PRIMARY_KEY, stored); } catch (error) {
-      if (error?.name !== 'QuotaExceededError' || replacement || archive || stored !== candidate) throw error;
-      stored = encodeStoredPrimary(candidate);
-      if (stored === candidate) throw error;
+      if (!quotaExceeded(error) || replacement) throw error;
+      const smaller = archive ? compactIndexedPrimary(stored, 6) : encodeStoredPrimary(candidate, 6);
+      const reclaimed = reclaimSpace();
+      if (smaller.length >= stored.length && !reclaimed) throw error;
+      if (smaller.length < stored.length) stored = smaller;
       storage.setItem(PRIMARY_KEY, stored);
     }
     if (storage.getItem(PRIMARY_KEY) !== stored) fail('write-verification-failed');
@@ -479,7 +518,7 @@ async function deleteLocalStateLocked({ storage = globalThis.localStorage, clear
 }
 
 export function storageDiagnostics(storage) {
-  let meta = {}, primaryChars = null, recoveryChars = null;
+  let meta = {}, primaryChars = null, recoveryChars = null, primaryFormat = null;
   try {
     storage ??= globalThis.localStorage;
     const stored = parseMeta(storage.getItem(INSTALL_META_KEY)) || {};
@@ -490,10 +529,13 @@ export function storageDiagnostics(storage) {
     if (['ready','empty','parse-error','primary-invalid','history-invalid','history-missing','schema-error','migration-error','primary-missing','recovery-used','explicitly-deleted'].includes(stored.startupOutcome)) meta.startupOutcome = stored.startupOutcome;
     if (['granted','not-granted','unsupported','unavailable','requested'].includes(stored.persistentStorage?.result)) meta.persistentStorage = { result: stored.persistentStorage.result, requested: !!stored.persistentStorage.requestedAt };
     if (stored.storageEstimate) meta.storageEstimate = Object.fromEntries(['usage','quota'].map(key => [key,Number.isFinite(stored.storageEstimate[key])?stored.storageEstimate[key]:null]));
-    primaryChars = storage.getItem(PRIMARY_KEY)?.length ?? 0;
+    const primary = storage.getItem(PRIMARY_KEY);
+    primaryChars = primary?.length ?? 0;
+    if (primary !== null) primaryFormat = isCompactIndexedPrimary(primary) ? 'indexed-compressed' :
+      isIndexedPrimary(primary) ? 'indexed' : compactPrimary(primary) ? 'legacy-compressed' : 'legacy';
     recoveryChars = storage.getItem(RECOVERY_KEY)?.length ?? 0;
   } catch { /* A diagnostic view must work even when storage is unavailable. */ }
-  return { ...meta, ...lastDiagnostic, appVersion: version, build, primaryChars, recoveryChars, approximateWebStorageBytes: primaryChars === null ? null : (primaryChars + recoveryChars) * 2 };
+  return { ...meta, ...lastDiagnostic, appVersion: version, build, primaryChars, recoveryChars, primaryFormat, approximateWebStorageBytes: primaryChars === null ? null : (primaryChars + recoveryChars) * 2 };
 }
 
 export async function inspectStorageProtection({ request = false, storage, api = globalThis.navigator?.storage, secure = globalThis.isSecureContext } = {}) {

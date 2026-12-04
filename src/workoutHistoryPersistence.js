@@ -1,9 +1,11 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { openWorkoutHistoryStore } from './workoutHistoryStore.js';
+import { packStoredText, unpackStoredText } from './storageTextCompression.js';
 
 const PREFIX = 'rook-workout-history-v1:';
 const CHECKPOINT_PREFIX = 'rook-workout-checkpoint-v1:';
+const COMPACT_MARKER = 'gz:';
 const repositories = new WeakMap();
 const encoder = new TextEncoder();
 const LOCK = 'rook-workout-history-db-v1';
@@ -14,11 +16,33 @@ const error = code => Object.assign(new Error('Saved workout history is unavaila
 
 export const isIndexedPrimary = value => typeof value === 'string' && value.startsWith(PREFIX);
 export const isIndexedCheckpoint = value => typeof value === 'string' && value.startsWith(CHECKPOINT_PREFIX);
+export const isCompactIndexedPrimary = value => isIndexedPrimary(value) && value.startsWith(PREFIX + COMPACT_MARKER);
 export const indexedHistoryAvailable = storage => Boolean(storage && repositories.has(storage));
+
+function expandedIndexedText(raw, prefix, errorCode) {
+  if (typeof raw !== 'string' || !raw.startsWith(prefix + COMPACT_MARKER)) return raw;
+  try {
+    const packed = JSON.parse(raw.slice(prefix.length + COMPACT_MARKER.length));
+    return prefix + unpackStoredText(packed, errorCode);
+  } catch { throw error(errorCode); }
+}
+
+function compactIndexedText(raw, prefix, errorCode, level) {
+  if (typeof raw !== 'string' || !raw.startsWith(prefix)) return raw;
+  const expanded = expandedIndexedText(raw, prefix, errorCode);
+  const packed = packStoredText(expanded.slice(prefix.length), level);
+  if (!packed) return raw;
+  const compact = prefix + COMPACT_MARKER + JSON.stringify(packed);
+  return compact.length < raw.length ? compact : raw;
+}
+
+export const expandIndexedPrimary = raw => expandedIndexedText(raw, PREFIX, 'history-invalid');
+export const compactIndexedPrimary = (raw, level = 1) => compactIndexedText(raw, PREFIX, 'history-invalid', level);
+export const compactIndexedCheckpoint = (raw, level = 1) => compactIndexedText(raw, CHECKPOINT_PREFIX, 'recovery-invalid', level);
 
 function parsePrimary(raw) {
   try {
-    const { state, refs, pending, workoutsIndex } = JSON.parse(raw.slice(PREFIX.length));
+    const { state, refs, pending, workoutsIndex } = JSON.parse(expandIndexedPrimary(raw).slice(PREFIX.length));
     if (!state?.profile?.id || Object.hasOwn(state, 'workouts') || !Array.isArray(refs) || !Array.isArray(pending))
       throw error('history-invalid');
     const ids = new Set(), keys = new Map(), writes = new Map();
@@ -43,7 +67,8 @@ function parsePrimary(raw) {
 
 function parseCheckpoint(raw) {
   try {
-    const checkpoint = JSON.parse(raw.slice(CHECKPOINT_PREFIX.length));
+    const expanded = expandedIndexedText(raw, CHECKPOINT_PREFIX, 'recovery-invalid');
+    const checkpoint = JSON.parse(expanded.slice(CHECKPOINT_PREFIX.length));
     if (!isIndexedPrimary(checkpoint.primary) || !Number.isSafeInteger(checkpoint.generation) || checkpoint.generation < 0 ||
         !Number.isFinite(Date.parse(checkpoint.createdAt))) throw error('recovery-invalid');
     return checkpoint;
