@@ -20,17 +20,23 @@ function performance(s, measure) {
     rir: number(s.rir), left_reps: number(s.sides?.left?.reps), right_reps: number(s.sides?.right?.reps) };
 }
 function portableWorkout(w, index, includeNotes, names) {
+  const outsideApp = w.source === 'outside-app';
   return {
     workout_id: text(w.id) || `legacy-workout-${index + 1}`, workout_date: dateOf(w),
     started_at: w.historicalImport?.version === 2 ? text(w.startedAt) : timestamp(w.startedAt),
-    completed_at: w.historicalImport?.version === 2 ? text(w.sourceEnd?.value) : timestamp(w.completedAt),
+    completed_at: outsideApp ? null : w.historicalImport?.version === 2 ? text(w.sourceEnd?.value) : timestamp(w.completedAt),
     date_basis: w.historicalImport?.version === 2 ? 'source_local_date' : Number.isFinite(w.utcOffsetMinutesAtStart) ? 'recorded_start_offset' : w.timeZoneAtStart ? 'recorded_start_timezone' : 'local_date',
-    workout_duration_seconds: number(w.durationSeconds), source_time_precision: text(w.sourceDate?.precision),
+    workout_duration_seconds: number(w.durationSeconds), source_time_precision: outsideApp ? 'date' : text(w.sourceDate?.precision),
     scheduled_date: text(w.canonicalPlanDate || w.workoutDateKey), original_scheduled_date: text(w.originalScheduledDate),
     workout_name: text(w.name), adjusted: Boolean(w.adjustment), moved: Boolean(w.flexibleWeekMoved),
-    source: text(w.historicalImport?.source) || 'rook', has_workout_photo: Boolean(w.photoId),
+    source: outsideApp ? 'outside-app' : text(w.historicalImport?.source) || 'rook', has_workout_photo: Boolean(w.photoId),
     session_feedback: validSessionFeedback(w.sessionFeedback) ? w.sessionFeedback || null : null,
     block_name: text(w.trainingBlock?.blockName), block_week: number(w.trainingBlock?.blockWeekNumber), block_phase: text(w.trainingBlock?.label || w.trainingBlock?.phase),
+    ...(outsideApp && w.outsideExerciseChecklist?.completed && {
+      exercise_checklist: w.outsideExerciseChecklist.names.map((name,index) => ({
+        name, completed:w.outsideExerciseChecklist.completed[index],
+      })),
+    }),
     ...(includeNotes ? { session_note: text(w.sessionNote) } : {}),
     exercises: (w.exercises || []).map((e, ei) => ({
       exercise_id: text(e.exerciseId), exercise_number: ei + 1, exercise_name: names(e),

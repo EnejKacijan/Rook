@@ -16,7 +16,7 @@ export function MissedWorkoutFeedbackProvider({state,update,children,onViewSched
  const {commit,latest}=useDurableAction(state,update);
  const [error,setError]=useState('');
  const actions=useRef(null);
- const [feedback]=useState(()=>({hide:()=>actions.current.remember(true),review:()=>actions.current.remember(false),applied:(...args)=>actions.current.applied(...args),scheduleApplied:(...args)=>actions.current.scheduleApplied(...args)}));
+ const [feedback]=useState(()=>({hide:()=>actions.current.remember(true),review:()=>actions.current.remember(false),applied:(...args)=>actions.current.applied(...args),marked:name=>actions.current.marked(name),scheduleApplied:(...args)=>actions.current.scheduleApplied(...args)}));
  const reverse=operation=>{
   setError('');
   try {commit(operation);return true;}
@@ -57,7 +57,8 @@ export function MissedWorkoutFeedbackProvider({state,update,children,onViewSched
    }
   }});
  };
- actions.current={remember,applied,scheduleApplied};
+ const marked=name=>{setError('');notice.show({message:`${name} marked as done`});};
+ actions.current={remember,applied,marked,scheduleApplied};
  return <FeedbackContext.Provider value={feedback}>
   {children}
   <div className="missed-workout-feedback">{notice.surface}

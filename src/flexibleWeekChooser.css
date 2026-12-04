@@ -8,6 +8,8 @@
 .flexible-week-sheet .missed-session-choices .choice-row small { color:var(--rook-secondary); font-size:12px; line-height:1.4; }
 .missed-recovery-actions { display:flex; flex-direction:column; gap:12px; margin-top:24px; }
 .missed-recovery-actions .button { margin:0; }
+.missed-recovery-links { display:flex; flex-wrap:wrap; justify-content:center; column-gap:16px; }
+.missed-recovery-links:empty { display:none; }
 .missed-recovery-actions .text-button { align-self:center; min-height:44px; }
 .missed-recovery-options { margin-top:24px; }
 .missed-recovery-options .list-row { min-height:52px; gap:12px; text-align:left; }

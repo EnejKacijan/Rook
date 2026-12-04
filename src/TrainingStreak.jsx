@@ -20,7 +20,7 @@ export function ProfileTrainingStreak({state,Modal,backgroundRef}) {
   </section>;
 }
 function TrainingStreakDetails({streak}) {
-  const status=streak.earnedThisWeek?`${streak.workoutsThisWeek} ${streak.workoutsThisWeek===1?'workout':'workouts'} logged this week. This week counts.`:
+  const status=streak.earnedThisWeek?`${streak.workoutsThisWeek} ${streak.workoutsThisWeek===1?'workout':'workouts'} completed this week. This week counts.`:
     streak.current?'This week is still open. Log a workout by Sunday to keep your streak going.':
       streak.best?'Log a workout this week to start a new streak.':'Your first workout starts your streak.';
   const dateText=date=>new Intl.DateTimeFormat('en',{month:'short',day:'numeric',year:'numeric'}).format(date);
@@ -41,7 +41,7 @@ function TrainingStreakDetails({streak}) {
     </section>
     <p className="streak-detail-rule">One workout per week is enough, Monday to Sunday. Missing a planned workout won’t break your streak; a full week without one does.</p>
     <AnimatedDetails className="streak-counting-details"><summary>How it counts</summary><div>
-      <p>Finish a strength workout with at least one logged set, or complete at least one minute of cardio, conditioning or mobility.</p>
+      <p>Finish a strength workout with a logged set, mark a missed workout as done, or complete at least one minute of cardio, conditioning or mobility.</p>
       <p>Rest days fit your streak. You don’t need to train or open ROOK every day. More workouts in the same week won’t add extra weeks.</p>
       <p>Your saved history, including imported workouts, determines the count. Editing, removing or continuing a workout can update it.</p>
     </div></AnimatedDetails>

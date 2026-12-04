@@ -22,3 +22,12 @@ export function workoutPerformedDate(workout) {
   // No reliable timestamp: preserve legacy date evidence without guessing.
   return dayKey(workout.workoutDateKey)||dayKey(workout.canonicalPlanDate);
 }
+
+// A device may sync a normal workout after another device marked the same
+// plan occurrence as done. Keep its recorded execution in attendance views.
+export function withoutSupersededOutsideCompletions(workouts) {
+  if (!workouts.some(workout => workout.source === 'outside-app')) return workouts;
+  const occurrenceId = workout => workout.sourceOccurrenceId || workout.logicalSessionId || workout.sourcePlanSlotId;
+  const logged = new Set(workouts.filter(workout => workout.source !== 'outside-app').map(occurrenceId).filter(Boolean));
+  return workouts.filter(workout => workout.source !== 'outside-app' || !logged.has(occurrenceId(workout)));
+}

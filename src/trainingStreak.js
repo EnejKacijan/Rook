@@ -1,4 +1,4 @@
-import {workoutPerformedDate} from './workoutDates.js';
+import {workoutPerformedDate,withoutSupersededOutsideCompletions} from './workoutDates.js';
 import {isConditioning} from './optionalActivity.js';
 
 const DAY_MS=86400000;
@@ -16,21 +16,24 @@ function completedInTime(record,now) {
   return Number.isFinite(time)&&time<=now.getTime();
 }
 export function qualifiesForTrainingStreak(workout,now=new Date()) {
-  return completedInTime(workout,now)&&Array.isArray(workout.exercises)&&workout.exercises.some(exercise=>
-    Array.isArray(exercise?.sets)&&exercise.sets.some(set=>set?.completed));
+  return completedInTime(workout,now) && (workout.source === 'outside-app' ||
+    Array.isArray(workout.exercises) && workout.exercises.some(exercise =>
+      Array.isArray(exercise?.sets) && exercise.sets.some(set => set?.completed)));
 }
 function qualifiesActivity(activity,now) {
   return activity?.status==='completed'&&(['Cardio','Mobility'].includes(activity.kind)||isConditioning(activity))&&
     completedInTime(activity,now)&&Number.isFinite(Number(activity.elapsedSeconds))&&Number(activity.elapsedSeconds)>=60;
 }
 
-// The log is the only counter. No schedule edits, login events or award ledger
-// can create a training week; deleting/resuming/correcting a log recalculates it.
+// A training week comes from a logged workout or a reported completion.
+// Editing the schedule alone cannot create a training week.
 export function weeklyTrainingStreak(state,now=new Date()) {
   const today=dayNumber(localDay(now)),currentWeek=monday(today),weeks=new Set();
   const qualifying=new Map();
-  for(const [index,workout] of (Array.isArray(state.workouts)?state.workouts:[]).entries())
-    if(qualifiesForTrainingStreak(workout,now))qualifying.set(`strength:${workout.id||index}`,workout);
+  const strength = withoutSupersededOutsideCompletions((state.workouts || []).filter(workout => qualifiesForTrainingStreak(workout, now)));
+  for (const [index, workout] of strength.entries()) {
+    qualifying.set('strength:' + (workout.id || index), workout);
+  }
   for(const [index,activity] of (Array.isArray(state.optionalSessions)?state.optionalSessions:[]).entries())
     if(qualifiesActivity(activity,now))
       qualifying.set(`activity:${activity.id||index}`,activity);

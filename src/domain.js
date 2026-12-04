@@ -17,7 +17,7 @@ import {exerciseInPlannedSlot, plannedExerciseSlot, plannedLoadChanged} from './
 import {normalizeCoachConversations} from './coachConversations.js';
 import {repeatTemplate,isRepeatAdjustment,additionalRepeatForDate,expireUnstartedRepeat} from './useWorkoutToday.js';
 import {recoveredWorkoutForDate} from './recoveredWorkout.js';
-import {workoutPerformedDate} from './workoutDates.js';
+import {workoutPerformedDate,withoutSupersededOutsideCompletions} from './workoutDates.js';
 export {workoutPerformedDate} from './workoutDates.js';
 import { effectiveWeekSchedule,flexibleSessionStatus,missedFlexibleSessions,flexibleFingerprintBeforeHydration,migrateFlexibleWeekFingerprints } from './flexibleWeek.js';
 import { matchImportCatalogName } from './importExerciseMatching.js';
@@ -9447,7 +9447,7 @@ export function completedWorkoutCanResume(state, workoutId) {
     !workout ||
     // The photo blob belongs to this completed ID in a separate store. Resume
     // must not remove its owner and attach it to a newly completed session.
-    workout.photoId ||
+    workout.photoId || workout.source === 'outside-app' ||
     !Array.isArray(workout.exercises) ||
     workoutSetSummary(workout).completed !== 0
   )
@@ -11390,16 +11390,12 @@ export function consistencyForCurrentWeek(state, date = new Date()) {
   const end = isoDay(weekDate("Sun", date));
   // Reservations remove actionable prompts, not the week's planned denominator.
   const planned = effectiveWeekSchedule(state, date, {includeCombined:true}).length;
-  const completed = (state.workouts || []).filter((workout) => {
+  const attendance = (state.workouts || []).filter(workout => {
     const planDate = workoutPerformedDate(workout);
-    return (
-      workout.completedAt &&
-      !workout.historicalImport &&
-      workout.source !== 'freestyle' &&
-      planDate >= start &&
-      planDate <= end &&
-      workoutSetSummary(workout).completed > 0
-    );
-  }).length;
+    return workout.completedAt && !workout.historicalImport && workout.source !== 'freestyle' &&
+      planDate >= start && planDate <= end &&
+      (workout.source === 'outside-app' || workoutSetSummary(workout).completed > 0);
+  });
+  const completed = withoutSupersededOutsideCompletions(attendance).length;
   return { completed: Math.min(planned, completed), planned };
 }

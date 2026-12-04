@@ -15,6 +15,17 @@ export function prepareCompletedWorkoutDeletion(state,workoutId) {
   if(blocked)throw new Error(blocked);
   const next=structuredClone(state);
   next.workouts=next.workouts.filter(item=>item.id!==workoutId);
+  // History deletion does not rewind a closed block week. A later correction
+  // of this date must still belong to its original block slot.
+  if (workout.source === 'outside-app') {
+    const id = 'outside-app-deleted:' + workoutId;
+    if (!(next.workoutCorrections || []).some(correction => correction.id === id)) {
+      (next.workoutCorrections ||= []).push({
+        id, type:'delete-outside-app-completion', targetCompletedWorkoutId:workoutId,
+        trainingBlock:workout.trainingBlock || null,
+      });
+    }
+  }
   // Optional strength has a companion historical occurrence, not a plan day.
   if(workout.optionalSessionId) next.optionalSessions=next.optionalSessions.filter(item=>item.id!==workout.optionalSessionId);
   for(const block of next.completedTrainingBlocks||[]) if(block.id===workout.trainingBlock?.blockId){delete block.reviewSummary;block.historyCorrectedAt=new Date().toISOString();}

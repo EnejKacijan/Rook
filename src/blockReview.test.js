@@ -37,6 +37,19 @@ describe('Block review evidence',()=>{
  it('excludes superseded completions',()=>{const s=completedBlockFixture(),w=s.workouts[0];s.workouts.push({...structuredClone(w),id:'correction',supersedesCompletionId:w.id});expect(reviewTrainingBlock(s).completedSessions).toBe(18);});
  it('removed Adjust Today sets are not missing prescribed work',()=>{const s=completedBlockFixture(),w=s.workouts[0];w.adjustment={mode:'less-time'};w.exercises[0].sets=w.exercises[0].sets.slice(0,1);const r=reviewTrainingBlock(s);expect(r.loggedSets).toBe(r.prescribedSets);expect(r.adjusted).toBe(1);});
  it('zero logged early finish is resolved but not counted as completed training',()=>{const s=completedBlockFixture({lowData:true}),r=reviewTrainingBlock(s);expect(r.completedSessions).toBe(3);expect(r.endedEarly).toBe(15);expect(r.rows.every(row=>row.status==='insufficient')).toBe(true);});
+ it('credits an outside session without adding logged or comparable sets',()=>{
+  const s=completedBlockFixture(),first=s.workouts[0];
+  const marked={...first,id:'outside',source:'outside-app',exercises:[]};
+  s.workouts=[marked];
+  const review=reviewTrainingBlock(s);
+  expect(review).toMatchObject({completedSessions:1,loggedSets:0,prescribedSets:0,prs:0});
+  expect(review.weeks[0].completed).toBe(1);
+  expect(review.rows.every(row=>row.status==='insufficient')).toBe(true);
+  s.workouts=[first,{...marked,completedAt:'2026-07-27T18:00:00Z'}];
+  const logged=reviewTrainingBlock(s);
+  expect(logged.completedSessions).toBe(1);
+  expect(logged.loggedSets).toBeGreaterThan(0);
+ });
  it('optional work never inflates required sessions',()=>{const s=completedBlockFixture();s.workouts.push({...structuredClone(s.workouts[0]),id:'optional',optionalSessionId:'optional-1'});const r=reviewTrainingBlock(s);expect(r.completedSessions).toBe(18);expect(r.optionalCompleted).toBe(1);});
  it('deload does not trigger negative progression evidence',()=>{const s=completedBlockFixture();for(const w of s.workouts.filter(w=>w.trainingBlock.plannedDeload))for(const e of w.exercises)for(const set of e.sets){set.weight=5;set.reps=1;}const r=reviewTrainingBlock(s);expect(r.rows.some(row=>row.reason.includes('Two comparable sessions stayed below'))).toBe(false);});
  it('uses existing progression recommendations without automatically adding volume',()=>{const s=completedBlockFixture(),p=proposeNextBlock(s);expect(p.changes.some(c=>c.kind==='load')).toBe(true);expect(p.changes.every(c=>['load','replacement'].includes(c.kind))).toBe(true);expect(p.totalWeeks).toBe(6);expect(p.plannedDeloadWeek).toBe(6);});

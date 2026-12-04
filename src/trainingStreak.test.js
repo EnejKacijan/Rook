@@ -48,6 +48,20 @@ describe('weekly streak gain', () => {
     expect(completedWorkoutStreakGain(state([...before, saved]), saved, before, now)?.current).toBe(3);
   });
 
+  it('credits the reported day and counts one training session when a log is also synced', () => {
+    const reported = {
+      id: 'outside', source: 'outside-app', status: 'completed', completedAt: '2026-12-01',
+      sourcePlanSlotId: 'wednesday:2026-12-01', exercises: [],
+    };
+    expect(weeklyTrainingStreak(state([...prior, reported]), now)).toMatchObject({
+      current: 3, earnedThisWeek: true, workoutsThisWeek: 1,
+    });
+    const logged = log('2026-12-01', {sourcePlanSlotId: reported.sourcePlanSlotId});
+    expect(weeklyTrainingStreak(state([...prior, logged, reported]), now)).toMatchObject({
+      current: 3, workoutsThisWeek: 1,
+    });
+  });
+
   it('credits standalone conditioning once and leaves the next strength finish quiet that week', () => {
     const activity = log('2026-12-02', {id: 'cardio', kind: 'Conditioning', intent: 'conditioning', elapsedSeconds: 100, status: 'completed'});
     const after = {...state(prior), optionalSessions: [activity]};

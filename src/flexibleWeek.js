@@ -121,8 +121,9 @@ export function workoutMatchesOccurrence(workout,item) {
     (workout.originalScheduledDate ? workout.originalScheduledDate===item.originalDate : workoutPlanDate(workout)===item.scheduledDate));
 }
 export function completedWorkoutForOccurrence(state,item) {
-  return (state.workouts||[]).find(w=>w.completedAt && (workoutMatchesOccurrence(w,item) ||
-    w.combinedSourcesResolved===true && isCombinedAdjustment(w.adjustment) && w.adjustment.sourceSessions?.some(s=>s.programId===state.program?.id && s.logicalSessionId===(item.logicalSessionId||item.id||identity(item))))) || null;
+  const matches = (state.workouts||[]).filter(w=>w.completedAt && (workoutMatchesOccurrence(w,item) ||
+    w.combinedSourcesResolved===true && isCombinedAdjustment(w.adjustment) && w.adjustment.sourceSessions?.some(s=>s.programId===state.program?.id && s.logicalSessionId===(item.logicalSessionId||item.id||identity(item)))));
+  return matches.find(workout=>workout.source!=='outside-app') || matches[0] || null;
 }
 export function flexibleSessionLifecycle(state, item, today = isoDay()) {
   const completedWorkout=completedWorkoutForOccurrence(state,item);

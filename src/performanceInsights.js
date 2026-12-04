@@ -370,9 +370,12 @@ function uniqueCompletedWorkouts(workouts) {
   );
   const byOccurrence = new Map();
   for (const workout of workouts) {
-    if (superseded.has(workout.id) || completedWorkingSets(workout) === 0)
+    const outsideApp = workout.source === "outside-app";
+    if (superseded.has(workout.id) || (!outsideApp && completedWorkingSets(workout) === 0))
       continue;
     const key = workout.sourcePlanSlotId || workout.id;
+    const prior = byOccurrence.get(key);
+    if (outsideApp && prior && prior.source !== "outside-app") continue;
     byOccurrence.set(key, workout);
   }
   return [...byOccurrence.values()];

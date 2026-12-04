@@ -16,7 +16,7 @@ const button=text=>[...document.querySelectorAll('button')].find(node=>node.text
 const render=node=>act(()=>root.render(node));
 const menu=state=>render(<TodayActionsSheet state={state} date="2026-10-02" hasWorkout update={update} close={close} setDetail={route}/>);
 const outsideCurrentPlan=()=>{const state=missedWorkoutActionFixture({outsidePlan:true});state.program.trainingBlock.startDate='2026-10-05';return state;};
-const moveSheet=(state,request={sessionId:id})=>render(<FlexibleWeekSheet state={state} request={request} Header={Header} update={update} close={close} setDetail={route}/>);
+const moveSheet=(state,request={sessionId:id},onMarkPerformed)=>render(<FlexibleWeekSheet state={state} request={request} Header={Header} update={update} close={close} setDetail={route} onMarkPerformed={onMarkPerformed}/>);
 beforeEach(()=>{
   vi.useFakeTimers();vi.setSystemTime(new Date('2026-10-04T18:25:00'));localStorage.clear();globalThis.IS_REACT_ACT_ENVIRONMENT=true;
   const host=document.createElement('div');document.body.append(host);root=createRoot(host);route=vi.fn();update=vi.fn();close=vi.fn();
@@ -31,6 +31,41 @@ it('keeps opening-week choices actionable without inventing calendar occurrences
   menu(state);expect(button('Move to another day')).toBeDefined();expect(button('Use this workout today')).toBeDefined();expect(button('Train this workout today')).toBeUndefined();
   expect(serializeState(state)).toBe(before);expect(update).not.toHaveBeenCalled();
 });
+it('marks a named missed workout only after explicit confirmation',()=>{
+  const state=missedWorkoutActionFixture(),mark=vi.fn(()=>true);
+  moveSheet(state,{sessionId:id},mark);
+  act(()=>button('I did this workout').click());
+  expect(document.querySelector('h1').textContent).toBe('Mark as done?');
+  expect(document.body.textContent).toContain('No sets will be recorded.');
+  expect(mark).not.toHaveBeenCalled();
+  act(()=>button('Cancel').click());
+  expect(button('Mark as done')).toBeUndefined();
+  expect(mark).not.toHaveBeenCalled();
+  act(()=>button('I did this workout').click());
+  act(()=>{button('Mark as done').click();button('Mark as done').click();});
+  expect(mark).toHaveBeenCalledExactlyOnceWith(id);
+  expect(close).toHaveBeenCalledOnce();
+});
+it('keeps the confirmation open after a failed write and permits retry',()=>{
+  const mark=vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  moveSheet(missedWorkoutActionFixture(),{sessionId:id,markPerformed:true},mark);
+  act(()=>button('Mark as done').click());
+  expect(document.querySelector('[role=alert]').textContent).toContain('Try again.');
+  expect(close).not.toHaveBeenCalled();
+  act(()=>button('Mark as done').click());
+  expect(mark).toHaveBeenCalledTimes(2);
+  expect(close).toHaveBeenCalledOnce();
+});
+it('disallows a stale confirmation once the missed occurrence has been completed',()=>{
+  const state=missedWorkoutActionFixture(),mark=vi.fn(()=>true),request={sessionId:id,markPerformed:true};
+  moveSheet(state,request,mark);
+  expect(button('Mark as done')).toBeDefined();
+  moveSheet({...state,workouts:[...state.workouts,{id:'done-while-open',logicalSessionId:id,completedAt:'2026-10-04T17:00:00',exercises:[]}]},request,mark);
+  expect(button('Mark as done')).toBeUndefined();
+  expect(document.querySelector('[role=status]').textContent).toContain('while you were reviewing it.');
+  expect(mark).not.toHaveBeenCalled();
+});
+
 it('Move opens the canonical destination picker directly, including next week, after a completed Sunday',()=>{
   const state=missedWorkoutActionFixture();menu(state);act(()=>button('Move to another day').click());
   expect(route).toHaveBeenCalledWith({flexibleWeek:{sessionId:id,destination:true}});

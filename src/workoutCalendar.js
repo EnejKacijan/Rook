@@ -3,6 +3,7 @@ import {flexibleOccurrencesForDate} from './flexibleWeek.js';
 import {isRepeatAdjustment} from './useWorkoutToday.js';
 import {isCombinedAdjustment} from './combinedWorkoutLifecycle.js';
 import {recoveredWorkoutSession} from './recoveredWorkout.js';
+import {withoutSupersededOutsideCompletions} from './workoutDates.js';
 
 export const calendarLocalDate = value => value instanceof Date ? new Date(value) : new Date(`${String(value).slice(0,10)}T12:00:00`);
 export function calendarRange(state,today=isoDay()) {
@@ -46,11 +47,16 @@ export function calendarDayPresentation(state,dates) {
   // These dates share weeks. Resolve each canonical occurrence schedule once
   // for this read, instead of prescribing the same week for every day cell.
   const occurrenceRead={weeks:new Map(),materialized:null};
+  const completedByDate=new Map();
+  for(const workout of withoutSupersededOutsideCompletions((state.workouts||[]).filter(workout=>workout.completedAt))) {
+    const date=workoutPerformedDate(workout);
+    completedByDate.set(date,(completedByDate.get(date)||0)+1);
+  }
   return Object.fromEntries(dates.map(date=>{
     const day=facts[date],provenance=[];
     // Count executions once from history, not again for each linked occurrence
     // (one combined workout can fulfil several source occurrences).
-    const counts={active:Number(day.active),completed:(state.workouts||[]).filter(w=>w.completedAt&&workoutPerformedDate(w)===date).length,planned:0,missed:0};
+    const counts={active:Number(day.active),completed:completedByDate.get(date)||0,planned:0,missed:0};
     for(const occurrence of state.program ? flexibleOccurrencesForDate(state,date,occurrenceRead,{includeDuration:false}) : []){
       // The occurrence can be browsed on its scheduled/source date while its
       // execution is already happening elsewhere. Calendar activity is a fact

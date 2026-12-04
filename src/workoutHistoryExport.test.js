@@ -7,6 +7,14 @@ const fixture=()=>({profile:{units:'kg'},secret:'NEVER EXPORT',activeWorkout:{id
 const exportText=async(state,options={})=>read(await createWorkoutHistoryExport(state,{yieldWork:async()=>{},...options}));
 const json=async(state,options={})=>JSON.parse(await exportText(state,{format:'json',...options}));
 describe('Portable workout history',()=>{
+ it('exports outside exercise choices without making performance rows or a timestamp', async () => {
+  const state={workouts:[{id:'outside',source:'outside-app',name:'Full Body A',completedAt:'2026-09-05',exercises:[],
+    outsideExerciseChecklist:{names:['Bench Press','Cable Row'],completed:[true,false]}}]};
+  const [workout]=(await json(state)).workouts;
+  expect(workout).toMatchObject({source:'outside-app',workout_date:'2026-09-05',completed_at:null,
+    workout_duration_seconds:null,exercises:[],exercise_checklist:[{name:'Bench Press',completed:true},{name:'Cable Row',completed:false}]});
+  expect((await exportText(state)).trim().split('\r\n')).toHaveLength(1);
+ });
  it('exports 1200 realistic sessions with 28800 performed CSV sets',async()=>{const s=fixture(),base=s.workouts[0];base.exercises=Array.from({length:6},(_,i)=>({...base.exercises[0],exerciseId:`custom-${i}`,sets:Array.from({length:4},()=>({...base.exercises[0].sets[0]}))}));s.workouts=Array.from({length:1200},(_,i)=>({...base,id:`workout-${i}`}));const csv=await exportText(s);expect(csv.trim().split('\r\n')).toHaveLength(28801);});
  it('exports the same authoritative records after Backup Restore',async()=>{const state=createReturningUserFixture(2);const archive=await buildBackupArchive(state,[]);const restored=await parseBackupArchive(archive.bytes);const now='2026-09-06';expect(await exportText(restored.state,{format:'json',now})).toBe(await exportText(state,{format:'json',now}));});
  it('preserves original imported pound values separately from corrected canonical load',async()=>{const s=fixture();Object.assign(s.workouts[0].exercises[0].sets[0],{weight:50,rawImport:{weight:100,weightUnit:'lb',unitSource:'private internal'}});const set=(await json(s)).workouts[0].exercises[0].sets[0];expect(set).toMatchObject({weight:50,unit:'kg',original_import_weight:100,original_import_unit:'lb'});expect(JSON.stringify(set)).not.toContain('private internal');});

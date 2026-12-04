@@ -1,0 +1,63 @@
+.outside-workout-exercises-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.outside-workout-exercises-heading .text-button { min-height: 44px; }
+.outside-workout-exercise-list { margin: 0; padding: 0; list-style: none; }
+.outside-workout-exercise-list .list-row { min-height: 48px; }
+.outside-workout-exercise-list > li:last-child,
+.outside-workout-exercise-list > li:last-child > .list-row { border-bottom: 0; }
+.outside-workout-exercise-editor h1 { overflow-wrap: anywhere; }
+.outside-workout-exercise-editor .list-row { position: relative; cursor: pointer; }
+.outside-workout-exercise-editor .list-row > input {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 50%;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  opacity: 0;
+  transform: translateY(-50%);
+  cursor: inherit;
+}
+.outside-workout-exercise-editor .outside-workout-checkbox {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--rook-secondary);
+  border-radius: 8px;
+  pointer-events: none;
+}
+.outside-workout-checkbox svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  visibility: hidden;
+}
+.outside-workout-exercise-editor input:checked + .outside-workout-checkbox {
+  background: var(--rook-accent);
+  border-color: var(--rook-accent);
+  color: var(--rook-on-accent);
+}
+.outside-workout-exercise-editor input:checked + .outside-workout-checkbox svg { visibility: visible; }
+.outside-workout-exercise-editor input:focus-visible + .outside-workout-checkbox {
+  outline: 2px solid var(--rook-accent-text);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .outside-workout-exercise-editor .list-row > input {
+    position: static;
+    flex: 0 0 24px;
+    opacity: 1;
+    transform: none;
+  }
+  .outside-workout-exercise-editor .outside-workout-checkbox { display: none; }
+}

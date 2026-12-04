@@ -16,6 +16,8 @@ const clone = value => structuredClone(value);
 const dateOf = workoutPerformedDate;
 const working = exercise => (exercise.sets || []).filter(set => set.planned !== false && !set.added);
 const completeSets = exercise => working(exercise).filter(set => set.completed);
+const loggedSets = workout => (workout.exercises || []).reduce((sum, exercise) => sum + completeSets(exercise).length, 0);
+const completedTraining = workout => workout.source === 'outside-app' || loggedSets(workout) > 0;
 const eligible = exercise => exerciseMeasure(exercise) === 'reps' && exerciseLoadRequirement(exercise) !== 'none';
 const chronological = workouts => [...workouts].sort((a,b) => String(dateOf(a)).localeCompare(String(dateOf(b))) || String(a.completedAt).localeCompare(String(b.completedAt)));
 export function authoritativeBlockWorkouts(state, blockId) {
@@ -24,7 +26,10 @@ export function authoritativeBlockWorkouts(state, blockId) {
   for (const workout of chronological(state.workouts || [])) {
     if (!workout.completedAt || workout.trainingBlock?.blockId !== blockId || superseded.has(workout.id)) continue;
     const key = workout.optionalSessionId ? `optional:${workout.optionalSessionId}` : workout.trainingBlock.blockWorkoutId;
-    if (key) bySlot.set(key, workout);
+    if (!key) continue;
+    const prior = bySlot.get(key);
+    if (workout.source === 'outside-app' && prior && loggedSets(prior) > 0) continue;
+    bySlot.set(key, workout);
   }
   return [...bySlot.values()];
 }
@@ -98,7 +103,6 @@ export function reviewTrainingBlock(state, block=state.program?.trainingBlock) {
   if(archived?.reviewSummary && block.id!==state.program?.trainingBlock?.id)return {...clone(archived.reviewSummary),sessionFeedback};
   const program=block.id===state.program?.trainingBlock?.id ? state.program : archived?.program;
   const workouts=authoritativeBlockWorkouts(state,block.id),planned=workouts.filter(w=>!w.optionalSessionId);
-  const logged=w=>(w.exercises||[]).reduce((sum,e)=>sum+completeSets(e).length,0);
   const rows=(program?.days||[]).flatMap(day=>(day.exercises||[]).map(e=>exerciseOutcome(state,block,day,e,planned)));
   const blockIds=new Set(workouts.map(w=>w.id));
   const superseded=new Set((state.workouts||[]).map(w=>w.supersedesCompletionId).filter(Boolean));
@@ -118,22 +122,22 @@ export function reviewTrainingBlock(state, block=state.program?.trainingBlock) {
     const week=effectiveTrainingBlockWeek(block,raw),refs=(week.workouts||[]).filter(ref=>!program?.days.find(d=>d.id===ref.programDayId)?.optional);
     const skips=(block.resolvedSkips||[]).filter(item=>refs.some(ref=>ref.id===item.blockWorkoutId)&&!completedSlot(item.blockWorkoutId));
     return {weekNumber:week.weekNumber,phase:week.phase,choice:block.deloadChoices?.[week.weekNumber]?.mode||null,planned:refs.length,
-      completed:refs.filter(ref=>planned.some(w=>w.trainingBlock.blockWorkoutId===ref.id&&logged(w)>0)).length,
+      completed:refs.filter(ref=>planned.some(w=>w.trainingBlock.blockWorkoutId===ref.id&&completedTraining(w))).length,
       skipped:skips.filter(item=>!restSkip(item)).length,plannedRest:skips.filter(restSkip).length};
   });
   return {blockId:block.id,name:block.name,totalWeeks:block.totalWeeks,startDate:block.startDate,completedAt:block.completedAt,completed:Boolean(block.completed),sessionFeedback,
     plannedSessions:block.weeks.reduce((sum,week)=>sum+week.workouts.filter(ref=>!program?.days.find(d=>d.id===ref.programDayId)?.optional).length,0),
-    completedSessions:planned.filter(w=>logged(w)>0).length,endedEarly:planned.filter(w=>w.endedEarly).length,
+    completedSessions:planned.filter(completedTraining).length,endedEarly:planned.filter(w=>w.endedEarly).length,
     // Planned recovery is a choice, not a missed session.
     skipped:new Set((block.resolvedSkips||[]).filter(item=>!restSkip(item)).map(item=>item.blockWorkoutId).filter(id=>!completedSlot(id))).size,
     plannedRestSessions:new Set((block.resolvedSkips||[]).filter(restSkip).map(item=>item.blockWorkoutId).filter(id=>!completedSlot(id))).size,
     plannedRest:restChoice?{weekNumber:restChoice.weekNumber,restFrom:restChoice.restFrom,restThrough:restChoice.restThrough}:null,weeks,
-    optionalCompleted:workouts.filter(w=>w.optionalSessionId && logged(w)>0).length,
+    optionalCompleted:workouts.filter(w=>w.optionalSessionId && loggedSets(w)>0).length,
     moved:planned.filter(w=>w.flexibleWeekMoved).length,adjusted:planned.filter(w=>w.adjustment).length,
-    loggedSets:planned.reduce((sum,w)=>sum+logged(w),0),prescribedSets:planned.reduce((sum,w)=>sum+(w.exercises||[]).reduce((n,e)=>n+working(e).length,0),0),
+    loggedSets:planned.reduce((sum,w)=>sum+loggedSets(w),0),prescribedSets:planned.reduce((sum,w)=>sum+(w.exercises||[]).reduce((n,e)=>n+working(e).length,0),0),
     progressed:rows.filter(r=>r.status==='progressed').length,held:rows.filter(r=>r.status==='held').length,review:rows.filter(r=>r.status==='review').length,
     prs:new Set(prEvents.map(event=>`${event.workoutId}:${event.exerciseId}`)).size,prExercises:Object.keys(prBests).length,prBests:Object.values(prBests),
-    deloadCompleted:planned.some(w=>w.trainingBlock?.plannedDeload && logged(w)>0),rows};
+    deloadCompleted:planned.some(w=>w.trainingBlock?.plannedDeload && completedTraining(w)),rows};
 }
 function nextStartDate(state, now) {
   const date=new Date(now);date.setHours(12,0,0,0);

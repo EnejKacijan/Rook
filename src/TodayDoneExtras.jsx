@@ -6,6 +6,7 @@ import { completedSessionMetrics } from './CompletedSessionOverview.jsx';
 import { ExerciseNavigationButton } from './ExerciseNavigationButton.jsx';
 import { NavigationChevron } from './NavigationChevron.jsx';
 import { pluralize } from './domain.js';
+import { workoutVisibleStatus } from './workoutStatusPresentation.js';
 import './todayDoneExtras.css';
 
 const optionalOnDay = (state, date) => (state.optionalSessions || []).filter(item => item.date === date && item.status === 'completed'
@@ -13,6 +14,7 @@ const optionalOnDay = (state, date) => (state.optionalSessions || []).filter(ite
 const time = value => new Date(value).getTime() || 0;
 const workoutSource = w => w.planWorkoutOrigin ? 'Extra from plan' : w.savedWorkoutTemplateId ? 'Saved workout' : w.source === 'freestyle' ? 'Freestyle' : w.source === 'repeat' ? 'Repeat' : 'Planned';
 const workoutMeta = w => {
+  if (w.source === 'outside-app') return workoutVisibleStatus({workout:w});
   if (w.historicalImport?.version === 2) return `Imported · ${importedSessionTimeLabel(w)}`;
   const { sets, elapsed } = completedSessionMetrics(w);
   return [workoutSource(w), elapsed !== 'Not recorded' && elapsed, pluralize(sets, 'set')].filter(Boolean).join(' · ');

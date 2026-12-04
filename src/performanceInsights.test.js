@@ -139,6 +139,19 @@ describe("Performance Insights", () => {
     expect(result.prCount).toBeLessThanOrEqual(1);
   });
 
+  it("counts an outside completion once without replacing measured sets", () => {
+    const logged = workout("logged", "2026-09-01", [set(80, 6)]);
+    const reported = workout("reported", "2026-09-02", [], {
+      source: "outside-app", exercises: [], sourcePlanSlotId: logged.sourcePlanSlotId,
+    });
+    const outsideOnly = workout("outside-only", "2026-09-03", [], {
+      source: "outside-app", exercises: [],
+    });
+    const result = weeklyPerformanceReview(state([logged, reported, outsideOnly]), "2026-09-03");
+    expect(result).toMatchObject({ completed: 2, completedSets: 1, prCount: 0 });
+    expect(result.prEvents).toEqual([]);
+  });
+
   it("counts explicit skips and never treats removed Adjust Today sets as failed", () => {
     const adjusted = workout("one", "2026-09-01", [set(80, 6)], {
       adjustment: { changes: [{ type: "sets-removed", count: 2 }] },

@@ -57,7 +57,7 @@ export function missedSessionDestinations(state, sessionId, today=isoDay()) {
   if(!item || item.status!=='missed')return [];
   return moveWorkoutDestinations(state,sessionId,today).filter(destination=>destination.available).map(destination=>destination.date);
 }
-export function FlexibleWeekSheet({ state, update, close, Header, request = {}, setDetail, onBack }) {
+export function FlexibleWeekSheet({ state, update, close, Header, request = {}, setDetail, onBack, onMarkPerformed }) {
   const recoveryAction=useDurableAction(state,update);
   const [recovery,setRecovery]=useState(null);
   const recoveryChange=recovery?.record.skipped?'skip':'move';
@@ -72,7 +72,13 @@ export function FlexibleWeekSheet({ state, update, close, Header, request = {}, 
   const initialSessionId = request.sessionId || (request.missed && missed.length===1 ? missed[0].logicalSessionId : null);
   const [initialSwap] = useState(()=>request.swap && request.otherSessionId ? proposeFlexibleWeek(state,{mode:'swap',sessionId:request.sessionId,otherSessionId:request.otherSessionId},today) : null);
   const [initialWeekShift]=useState(()=>request.shift?proposeFlexibleWeek(state,{mode:'recover-week',sessionId:request.sessionId},today):null);
-  const [steps, setSteps] = useState(request.shift?['mode','shift-review']:initialSwap?.status==='ready' ? ['mode','swap','review'] : request.reviewExisting ? request.focusSessionId?['existing']:['mode','existing'] : initialSessionId ? ['mode', request.swap ? 'swap' : !request.destination && missed.some(s=>s.logicalSessionId===initialSessionId) ? 'recovery' : 'destination'] : request.missed ? ['mode','missed'] : request.move ? ['pick'] : ['mode']);
+  const directMark=Boolean(onMarkPerformed && request.markPerformed && initialSessionId);
+  const [markRequest,setMarkRequest]=useState(()=>{
+    if (!directMark) return null;
+    const target = flexibleSessionById(state,initialSessionId,today,{sessions,includeDuration:false});
+    return {sessionId:initialSessionId,date:target?.scheduledDate,name:target?.workout?.name};
+  });
+  const [steps, setSteps] = useState(directMark?['mark-performed']:request.shift?['mode','shift-review']:initialSwap?.status==='ready' ? ['mode','swap','review'] : request.reviewExisting ? request.focusSessionId?['existing']:['mode','existing'] : initialSessionId ? ['mode', request.swap ? 'swap' : !request.destination && missed.some(s=>s.logicalSessionId===initialSessionId) ? 'recovery' : 'destination'] : request.missed ? ['mode','missed'] : request.move ? ['pick'] : ['mode']);
   const step = steps.at(-1);
   const changingMovedDay = step === 'destination' && steps.at(-2) === 'existing';
   const setStep = next => setSteps(current => {
@@ -138,7 +144,7 @@ export function FlexibleWeekSheet({ state, update, close, Header, request = {}, 
     const parent=steps.at(-2);
     if(parent==='available' && staleAvailabilityReview()){editDays();return;}
     if(parent==='review')setResolutionSessionId(null);
-    if(parent==='recovery')returnAction.current=step==='destination'?'move':'more';
+    if(parent==='recovery')returnAction.current=step==='mark-performed'?'mark':step==='destination'?'move':'more';
     setSteps(current => current.length > 1 ? current.slice(0, -1) : current); setError('');
   };
   useSheetBack(screenRef, step, steps.at(-2), goBack);
@@ -158,6 +164,9 @@ export function FlexibleWeekSheet({ state, update, close, Header, request = {}, 
   const missedDestination = step==='destination' && item?.status==='missed';
   const firstWeekDestination=step==='destination'&&item?.firstPlanWeek;
   const recoveryView = ['recovery','more'].includes(step);
+  const markView = step==='mark-performed';
+  const canMarkPerformed = Boolean(onMarkPerformed && item?.status==='missed' && !item.workout?.optional);
+  const markRequestCurrent = canMarkPerformed && markRequest?.sessionId === item.logicalSessionId && markRequest?.date === item.scheduledDate;
   const shiftView=['shift-review','shift-start'].includes(step);
   const shiftCurrent=useMemo(()=>Boolean(proposal?.today===today&&proposal.fingerprint===flexibleReviewFingerprint(state)&&
     (!proposal.recoveryShift||JSON.stringify(proposal.recoveryShift.availableDays)===JSON.stringify([...(state.profile.availableDays||[])].sort()))),[state,today,proposal]);
@@ -342,6 +351,27 @@ export function FlexibleWeekSheet({ state, update, close, Header, request = {}, 
     } catch(error) { setError(error.message); return; }
     close();
   };
+  const openMarkPerformed = () => {
+    if (!canMarkPerformed) return;
+    setMarkRequest({sessionId:item.logicalSessionId,date:item.scheduledDate,name:item.workout.name});
+    setError('');
+    setStep('mark-performed');
+  };
+  const confirmMarkPerformed = () => {
+    if (applied.current || !markRequestCurrent) return;
+    applied.current=true;
+    setError('');
+    try {
+      if (onMarkPerformed(markRequest.sessionId) === false)
+        throw new Error('Couldn’t mark this workout as done. Try again.');
+    } catch (reason) {
+      applied.current=false;
+      setError(reason instanceof Error ? reason.message : 'Couldn’t mark this workout as done. Try again.');
+      return;
+    }
+    if (!directMark) feedback?.marked(markRequest.name);
+    close();
+  };
   const invalidSelection=!applied.current && sessionId && ['recovery','more','destination','swap'].includes(step) && (!item || !['planned','missed','optional'].includes(item.status));
   const reviewCurrentSchedule=()=>{setUseToday(null);setSessionId(null);setProposal(null);setSteps(['mode']);setError('');};
   // A stale Move source must never be rerouted into an unrelated Train Today
@@ -352,9 +382,9 @@ export function FlexibleWeekSheet({ state, update, close, Header, request = {}, 
     <button className="button secondary" onClick={reviewCurrentSchedule}>Review current schedule</button>
   </main>;
   if(useToday)return <UseWorkoutTodaySheet state={state} update={update} close={close} Header={Header} setDetail={setDetail} onShiftWeek={()=>{setUseToday(null);openWeekShift();}} className={steps.includes('recovery')?'missed-recovery-today':''} request={{sessionId:useToday}} onBack={()=>{setUseToday(null);returnAction.current='train';setError('');}}/>;
-  return <main ref={screenRef} className={`screen detail-screen flexible-week-sheet${missedDestination?' content-fit-screen missed-destination-sheet':''}${recoveryView?' content-fit-screen missed-recovery-sheet':''}${['skip-confirm','restore-confirm','revert-blocked','existing','mode'].includes(step)?' content-fit-screen flexible-compact-sheet':''}`}>
-    <Header title={shiftView?'Shift this week':individualRevert||step==='revert-blocked'?'Revert change':step==='restore-confirm'?'Restore schedule':step==='existing'?'Schedule changes':changingMovedDay?'Change day':step==='more'?'More options':recoveryView?'Missed workout':firstWeekDestination?'Schedule workout':missedDestination?'Move workout':request.move ? 'Move a workout' : 'Adjust week'} onClose={close} onBack={step!=='done' && steps.length > 1 ? goBack : undefined} />
-    {!recoveryView && !missedDestination && !['existing','restore-confirm','revert-blocked'].includes(step) && <p className="eyebrow">{step==='pick'?'MOVE A WORKOUT':'TEMPORARY SCHEDULE'}</p>}
+  return <main ref={screenRef} className={`screen detail-screen flexible-week-sheet${missedDestination?' content-fit-screen missed-destination-sheet':''}${recoveryView||markView?' content-fit-screen missed-recovery-sheet':''}${['skip-confirm','restore-confirm','revert-blocked','existing','mode'].includes(step)?' content-fit-screen flexible-compact-sheet':''}`}>
+    <Header title={shiftView?'Shift this week':individualRevert||step==='revert-blocked'?'Revert change':step==='restore-confirm'?'Restore schedule':step==='existing'?'Schedule changes':changingMovedDay?'Change day':step==='more'?'More options':markView?'Workout completion':recoveryView?'Missed workout':firstWeekDestination?'Schedule workout':missedDestination?'Move workout':request.move ? 'Move a workout' : 'Adjust week'} onClose={close} onBack={step!=='done' && steps.length > 1 ? goBack : undefined} />
+    {!recoveryView && !markView && !missedDestination && !['existing','restore-confirm','revert-blocked'].includes(step) && <p className="eyebrow">{step==='pick'?'MOVE A WORKOUT':'TEMPORARY SCHEDULE'}</p>}
     {step==='recovery' && item && <>
       <h1>{item.workout.name}</h1><p>Missed · {dateLabel(item.scheduledDate)}</p>
       <div className="missed-recovery-actions">
@@ -362,9 +392,26 @@ export function FlexibleWeekSheet({ state, update, close, Header, request = {}, 
         {canTrainToday && <button className="button primary" data-recovery-action="train" onClick={()=>setUseToday(sessionId)}>TRAIN TODAY</button>}
         {canShiftWeek && <button className="button secondary" data-recovery-action="shift" onClick={openWeekShift}>SHIFT THE REST OF THIS WEEK</button>}
         {canMove && <button className="button secondary" data-recovery-action="move" onClick={()=>setStep('destination')}>MOVE TO ANOTHER DAY</button>}
-        {!scheduleNeedsAttention&&<button className="text-button" data-recovery-action="more" onClick={()=>setStep('more')}>More options</button>}
+        <div className="missed-recovery-links">
+          {canMarkPerformed&&<button type="button" className="text-button" data-recovery-action="mark" onClick={openMarkPerformed}>I did this workout</button>}
+          {!scheduleNeedsAttention&&<button type="button" className="text-button" data-recovery-action="more" onClick={()=>setStep('more')}>More options</button>}
+        </div>
       </div>
     </>}
+    {markView && (markRequestCurrent || applied.current && markRequest ? <>
+      <h1>Mark as done?</h1>
+      <p>{markRequest.name} · {dateLabel(markRequest.date)}</p>
+      <p>No sets will be recorded.</p>
+      <SheetActionFooter>
+        {error&&<p role="alert">{error}</p>}
+        <button type="button" className="button primary" disabled={applied.current} onClick={confirmMarkPerformed}>Mark as done</button>
+        <button type="button" className="button quiet" onClick={steps.length > 1 ? goBack : close}>Cancel</button>
+      </SheetActionFooter>
+    </> : <>
+      <h1>Workout changed</h1>
+      <p role="status">This missed workout changed while you were reviewing it.</p>
+      <button type="button" className="button secondary" onClick={reviewCurrentSchedule}>Review current schedule</button>
+    </>)}
     {shiftView&&proposal?.status!=='ready'&&<>
       <h1>This week cannot shift</h1><p role="status">{proposal?.error||'Choose another workout from the current schedule.'}</p>
       <button className="button secondary" onClick={reviewCurrentSchedule}>OPEN CURRENT SCHEDULE</button>
@@ -648,6 +695,6 @@ export function FlexibleWeekSheet({ state, update, close, Header, request = {}, 
         onAccept={({proposal:combined})=>{if(!changeResolution(resolutions,combined))throw new Error('The schedule changed. Review the workouts again.');}} onReviewCancelled={cancelled=>{if(cancelled)setStep('review');}}/>
     </>}
     {step==='done' && <><h1>Workout moved</h1><p role="status">{proposal.changes[0].name} moved to {dateLabel(proposal.changes[0].toDate)}.</p><p>Still uncompleted. Your permanent plan is unchanged.</p><button className="button primary" onClick={close}>DONE</button></>}
-    {error && !['review','reorder','destination','restore-confirm'].includes(step) && <p role="alert" className="flexible-week-error">{error}</p>}
+    {error && !['review','reorder','destination','restore-confirm','mark-performed'].includes(step) && <p role="alert" className="flexible-week-error">{error}</p>}
   </main>;
 }

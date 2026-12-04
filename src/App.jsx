@@ -202,7 +202,8 @@ import { BlockReviewSheet } from './BlockReviewSheet.jsx';
 import { useSheetBack } from './useSheetBack.js';
 import { FlexibleWeekSheet } from './FlexibleWeekSheet.jsx';
 import { MissedWorkoutFeedbackProvider, useMissedWorkoutFeedback } from './MissedWorkoutFeedback.jsx';
-import {isMissedReminderHidden} from './missedWorkoutActions.js';
+import {isMissedReminderHidden,markMissedWorkoutPerformed,outsideWorkoutExerciseChecklist} from './missedWorkoutActions.js';
+import {OutsideWorkoutExerciseEditor,OutsideWorkoutExerciseList} from './OutsideWorkoutExerciseEditor.jsx';
 import { createFlexibleWeekPlanner, flexibleSourceForDate, flexibleWeekConflict, temporaryScheduleReview, missedFlexibleSessions, flexibleSessions, flexibleOccurrencesForDate, moveWorkoutCandidates, firstPlanWeekWorkouts } from './flexibleWeek.js';
 import {SegmentedControl} from './SegmentedControl.jsx';
 import { EstimatedOneRepMaxChart } from './EstimatedOneRepMaxChart.jsx';
@@ -5309,6 +5310,7 @@ export function Today({
     );
   }
   const session = completed || template;
+  const outsideApp = completed?.source === 'outside-app';
   const completedSummary = completed ? workoutSetSummary(completed) : null;
   const endedWithoutSets = completedSummary?.completed === 0;
   const hasLoggedWorkout = completedSummary?.completed > 0;
@@ -5779,7 +5781,7 @@ export function Today({
       )}
       <section className="today-hero">
         {dayHeader(displayDate(selectedDate))}
-        {hasLoggedWorkout
+        {hasLoggedWorkout || outsideApp
           ? <CompletedSessionOverview workout={completed} exerciseProgress={endedEarly ? exerciseProgress : undefined} />
           : <WorkoutTitle workout={session} day={selectedDay} />}
         <CombinedProvenance adjustment={session.adjustment || session.todayOnlyAdjustment} />
@@ -5793,7 +5795,7 @@ export function Today({
             ) : <span className="today-block-chevron" aria-hidden="true">›</span>}
           </button>
         )}
-        {!hasLoggedWorkout && <p>
+        {!hasLoggedWorkout && !outsideApp && <p>
           {exerciseProgress} · {duration}
           {completed
             ? <> · <span className="today-meta-keep">Workout ended</span></>
@@ -5809,9 +5811,15 @@ export function Today({
           <TrainingSafetySummary safety={todaySafety} />
         )}
         {!completed && trainTodayAction}
+        {!completed && !state.activeWorkout && !state.activeOptionalSession && occurrence?.status === 'missed' && occurrence.scheduledDate === selectedIso && !occurrence.workout?.optional && (
+          <ExerciseNavigationButton className="text-button today-secondary-action" aria-haspopup="dialog"
+            onClick={() => setDetail({flexibleWeek:{sessionId:occurrence.logicalSessionId,markPerformed:true}})}>
+            <span>I did this workout</span><NavigationChevron/>
+          </ExerciseNavigationButton>
+        )}
         {isRepeatAdjustment(session.todayOnlyAdjustment) && <><p>Repeating workout from {session.todayOnlyAdjustment.sourceDate}. Original history is unchanged.</p><button className="text-button" onClick={()=>{try{const next=cancelRepeatedWorkout(state);update(()=>next,{planVersion:false,persistedState:next});}catch(e){setStartError(e.message);}}}>Cancel repeated workout</button></>}
         {completed ? (
-          <div className={hasLoggedWorkout ? "completion-actions" : undefined}>
+          <div className={hasLoggedWorkout || outsideApp ? "completion-actions" : undefined}>
             <Button
               variant={fullyCompleted ? "primary" : "secondary"}
               onClick={() => setDetail({ completedWorkout: completed.id })}
@@ -5920,7 +5928,7 @@ export function Today({
       </section>
       {showCombineHint && <CombineWorkoutHint onStart={onCombineWorkouts}/>}
       {viewingToday && !trackedActive && !todayEditMode && campaignSlot}
-      {!fullyCompleted && <section className={`exercise-preview${todayEditMode ? " is-editing" : ""}`}>
+      {!fullyCompleted && !outsideApp && <section className={`exercise-preview${todayEditMode ? " is-editing" : ""}`}>
         <div className="today-exercise-edit-header">
           <div className="today-exercise-list-heading">
             <Eyebrow>
@@ -8789,6 +8797,7 @@ function WorkoutSessionLog({ exercises, units, label = "SESSION LOG", emptyCopy,
 
 export function completedRecordLabel(workout) {
   const date=workoutPerformedDate(workout);
+  if (workout.source === 'outside-app') return [date && displayDate(localDate(date)), workoutVisibleStatus({workout})].filter(Boolean).join(' · ');
   const finished=new Date(workout.completedAt);
   const time=workout.historicalImport?.version===2 ? importedSessionTimeLabel(workout) : Number.isFinite(finished.getTime()) ? finished.toLocaleTimeString('en',{hour:'numeric',minute:'2-digit',second:'2-digit'}) : null;
   const count=workoutSetSummary(workout).completed;
@@ -8950,7 +8959,7 @@ function CompletedWorkoutChooser({records,date,action,onSelect}) {
         Number.isFinite(finished.getTime()) ? `Completed · ${finished.toLocaleTimeString('en',{hour:'numeric',minute:'2-digit'})}` : 'Time not recorded';
       const performed=workoutPerformedDate(workout);
       const count=workoutSetSummary(workout).completed;
-      const metadata=[performed && performed!==date?displayDate(localDate(performed)):null,time,`${count} ${count===1?'set':'sets'} logged`].filter(Boolean).join(' · ');
+      const metadata=workout.source === 'outside-app' ? workoutVisibleStatus({workout}) : [performed && performed!==date?displayDate(localDate(performed)):null,time,`${count} ${count===1?'set':'sets'} logged`].filter(Boolean).join(' · ');
       return <button type="button" key={workout.id} className="list-row" data-workout-id={workout.id} onClick={event=>onSelect(workout.id,event.currentTarget)}>
         <span><strong>{workout.name || 'Workout'}</strong><small>{metadata}</small></span><NavigationChevron/>
       </button>;
@@ -8962,6 +8971,7 @@ function CompletedWorkoutChooser({records,date,action,onSelect}) {
 export function CompletedWorkoutDetail({ workoutId, state, update, close, setPage, setDetail }) {
   const workout = state.workouts.find((item) => item.id === workoutId);
   const date = workout && workoutPerformedDate(workout);
+  const outsideApp = workout?.source === 'outside-app';
   const canAddConditioning = date === isoDay() && canStartOptionalSession(state, date);
   const [confirmingResume, setConfirmingResume] = useState(false);
   // This detail owns its child tasks; the outer detail route keeps the workout ID.
@@ -8971,16 +8981,19 @@ export function CompletedWorkoutDetail({ workoutId, state, update, close, setPag
   const [deleting, setDeleting] = useState(false);
   const detailRef = useRef(null);
   const optionsTriggerRef = useRef(null);
+  const editExercisesRef = useRef(null);
   const optionsAction = useRef(null);
   const returnPosition = useRef(null);
   const childFocusRef = useRef(null);
+  const childReturnFocusRef = useRef(optionsTriggerRef);
+  const exerciseChecklist = outsideApp ? outsideWorkoutExerciseChecklist(state, workout) : null;
   const returnToWorkout = () => setChild(null);
   useLayoutEffect(() => {
     if (returnPosition.current === null) return;
     if (!child && detailRef.current) detailRef.current.scrollTop = returnPosition.current;
     // Let the dismissed options layer finish returning focus before focusing a child.
     let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
-      if (child !== 'edit') focusNavigationTarget(child ? childFocusRef.current?.querySelector('.detail-header-back') : optionsTriggerRef.current);
+      if (child !== 'edit') focusNavigationTarget(child ? childFocusRef.current?.querySelector('.detail-header-back') : childReturnFocusRef.current.current);
     }); });
     if (!child) returnPosition.current = null;
     return () => cancelAnimationFrame(frame);
@@ -8993,11 +9006,13 @@ export function CompletedWorkoutDetail({ workoutId, state, update, close, setPag
     if (action === 'conditioning' &&
       (date !== isoDay() || !canStartOptionalSession(state, date))) return;
     if (action === 'delete') setDeleting(true);
-    else if (action) {
-      returnPosition.current = detailRef.current?.scrollTop || 0;
-      childFocusRef.current = detailRef.current?.closest('.modal-layer');
-      setChild(action);
-    }
+    else if (action) openChild(action);
+  };
+  const openChild = (action, trigger = optionsTriggerRef) => {
+    returnPosition.current = detailRef.current?.scrollTop || 0;
+    childFocusRef.current = detailRef.current?.closest('.modal-layer');
+    childReturnFocusRef.current = trigger;
+    setChild(action);
   };
   const chooseOption = (action, requestClose) => {
     if (optionsAction.current) return;
@@ -9005,6 +9020,8 @@ export function CompletedWorkoutDetail({ workoutId, state, update, close, setPag
     if (requestClose() === false) optionsAction.current = null;
   };
   if (!workout) return null;
+  if (child === 'edit-exercises' && exerciseChecklist) return <OutsideWorkoutExerciseEditor workout={workout} checklist={exerciseChecklist}
+    state={state} update={update} onBack={returnToWorkout} close={close} Header={SheetHeader} />;
   if (child === 'edit') return <HistoryCorrectionEditor workout={workout} state={state} update={update} onDone={returnToWorkout} closeSheet={close} Header={SheetHeader}/>;
   if (child === 'save') return <SavedWorkouts state={state} update={update} source={workout} close={close} onBack={returnToWorkout} onSaved={()=>{setNotice('Workout saved');returnToWorkout();}} Header={SheetHeader} Editor={PlanEditor} Modal={ModalLayer}/>;
   if (child === 'repeat') return <UseWorkoutTodaySheet state={state} update={update} request={{workoutId}} close={close} onBack={returnToWorkout} Header={SheetHeader}/>;
@@ -9050,23 +9067,29 @@ export function CompletedWorkoutDetail({ workoutId, state, update, close, setPag
       {workout.photoId && (
         <small className="completed-photo-marker">Private photo saved</small>
       )}
-      <div className="completed-workout-summary">
-        <span>
-          <strong>{workout.historicalImport?.version===2 && workout.durationSeconds==null ? 'Not recorded' : formatDuration(workout.durationSeconds)}</strong>
-          <small>DURATION</small>
-        </span>
-        <span>
-          <strong>{summary.completed} / {summary.total}</strong>
-          <small>SETS</small>
-        </span>
-      </div>
-      <WorkoutPhotoMemory workout={workout} workouts={state.workouts} update={update} onViewWorkout={id => setDetail({ completedWorkout: id })} />
-      <SessionNoteEditor workout={workout} update={update} />
-      <SessionFeedbackDisplay value={workout.sessionFeedback} />
-      <WorkoutSessionLog
-        exercises={workout.exercises}
-        units={state.profile.units}
-      />
+      {outsideApp ? <>
+        <p>No sets logged.</p>
+        {exerciseChecklist?.names.length > 0 && <OutsideWorkoutExerciseList checklist={exerciseChecklist}
+          editRef={editExercisesRef} onEdit={() => openChild('edit-exercises',editExercisesRef)} />}
+      </> : <>
+        <div className="completed-workout-summary">
+          <span>
+            <strong>{workout.historicalImport?.version===2 && workout.durationSeconds==null ? 'Not recorded' : formatDuration(workout.durationSeconds)}</strong>
+            <small>DURATION</small>
+          </span>
+          <span>
+            <strong>{summary.completed} / {summary.total}</strong>
+            <small>SETS</small>
+          </span>
+        </div>
+        <WorkoutPhotoMemory workout={workout} workouts={state.workouts} update={update} onViewWorkout={id => setDetail({ completedWorkout: id })} />
+        <SessionNoteEditor workout={workout} update={update} />
+        <SessionFeedbackDisplay value={workout.sessionFeedback} />
+        <WorkoutSessionLog
+          exercises={workout.exercises}
+          units={state.profile.units}
+        />
+      </>}
       {canResume && (
         <section className="completed-workout-resume">
           {confirmingResume ? (
@@ -9103,9 +9126,9 @@ export function CompletedWorkoutDetail({ workoutId, state, update, close, setPag
       {optionsOpen && createPortal(<ModalLayer close={dismissOptions} backgroundRef={detailRef} returnFocusRef={optionsTriggerRef} lockDocument={false}>{requestClose=><main className="screen detail-screen completed-workout-options-sheet" role="dialog" aria-modal="true" aria-label="Workout options">
         <SheetHeader title="Workout options" onBack={requestClose} backLabel="Back to workout details" onClose={requestClose}/>
         {canAddConditioning && <button type="button" className="list-row" onClick={()=>chooseOption('conditioning',requestClose)}><span>Conditioning</span><NavigationChevron/></button>}
-        {setDetail && <button type="button" className="list-row" onClick={()=>chooseOption('save',requestClose)}><span>Save for reuse</span><NavigationChevron/></button>}
-        {setDetail && <button type="button" className="list-row" disabled={!canUseWorkoutToday(state,{workoutId})} onClick={()=>chooseOption('repeat',requestClose)}><span>Repeat today{!canUseWorkoutToday(state,{workoutId}) && <small>{proposeWorkoutToday(state,{workoutId}).error}</small>}</span><NavigationChevron/></button>}
-        <button type="button" className="list-row" onClick={()=>chooseOption('edit',requestClose)}><span>Edit history</span><NavigationChevron/></button>
+        {!outsideApp && setDetail && <button type="button" className="list-row" onClick={()=>chooseOption('save',requestClose)}><span>Save for reuse</span><NavigationChevron/></button>}
+        {!outsideApp && setDetail && <button type="button" className="list-row" disabled={!canUseWorkoutToday(state,{workoutId})} onClick={()=>chooseOption('repeat',requestClose)}><span>Repeat today{!canUseWorkoutToday(state,{workoutId}) && <small>{proposeWorkoutToday(state,{workoutId}).error}</small>}</span><NavigationChevron/></button>}
+        {!outsideApp && <button type="button" className="list-row" onClick={()=>chooseOption('edit',requestClose)}><span>Edit history</span><NavigationChevron/></button>}
         <button type="button" className="list-row danger-text" disabled={Boolean(completedWorkoutDeletionGuard(state,workoutId))} onClick={()=>chooseOption('delete',requestClose)}><span>Delete workout{completedWorkoutDeletionGuard(state,workoutId) && <small>{completedWorkoutDeletionGuard(state,workoutId)}</small>}</span></button>
       </main>}</ModalLayer>,document.body)}
       {deleting && <CompletedWorkoutDeletion workoutId={workoutId} state={state} update={update} close={close} cancel={()=>setDeleting(false)} backgroundRef={detailRef} returnFocusRef={optionsTriggerRef}/>}
@@ -11498,7 +11521,9 @@ export function Progress({ state, update, setDetail, setPage }) {
           : "Your training is building a baseline.";
   const intro =
     completedWorkouts.length === 0
-      ? "Complete your first workout to start building training history."
+      ? state.workouts.some(workout => workout.source === 'outside-app' && workout.completedAt)
+        ? "Log a set in ROOK to see exercise progress here."
+        : "Complete your first workout to start building training history."
       : completedWorkouts.length === 1
         ? "ROOK now has a starting point for your logged training."
         : "See what is ready to progress, what to hold and what improved.";
@@ -19144,6 +19169,7 @@ export function Detail({
 }) {
   const panelRef = useRef(null);
   const [workoutFilter, setWorkoutFilter] = useState(null);
+  const outsideWorkoutAction = useDurableAction(state,update);
   const detailArtwork = useAvailableImage(state.profile.showExerciseImages !== false ? exerciseArt(detail?.exercise) : null);
   useEffect(() => {
     panelRef.current?.scrollTo({ top: 0 });
@@ -19334,7 +19360,9 @@ export function Detail({
     );
   if (detail?.useWorkoutToday) return <UseWorkoutTodaySheet state={state} update={update} close={close} Header={SheetHeader} setDetail={setDetail} request={detail.useWorkoutToday}/>;
   if (detail?.flexibleWeek)
-    return <FlexibleWeekSheet state={state} update={update} close={close} Header={SheetHeader} setDetail={setDetail} request={detail.flexibleWeek} />;
+    return <FlexibleWeekSheet state={state} update={update} close={close} Header={SheetHeader} setDetail={setDetail}
+      request={detail.flexibleWeek} onMarkPerformed={state.activeWorkout || state.activeOptionalSession ? undefined :
+        sessionId => outsideWorkoutAction.commit(current => markMissedWorkoutPerformed(current,sessionId)).changed} />;
   if (detail === 'temporary-plan') return <TemporaryPlanSheet state={state} update={update} close={close} Header={SheetHeader}/>;
   if (detail === "training-block")
     return <TrainingBlockScreen state={state} update={update} close={close} />;
