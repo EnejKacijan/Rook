@@ -1,3 +1,5 @@
+export class WorkoutStartError extends Error {}
+
 // Session preparation may contain numeric defaults, but never execution credit.
 // Keep instance IDs and prescription metadata; do not reconstruct from titles.
 const executionFields = [

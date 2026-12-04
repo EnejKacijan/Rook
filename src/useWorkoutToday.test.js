@@ -123,6 +123,22 @@ it('cancels a repeated workout before and after Start without changing history o
  pending.activeWorkout=startWorkout(pending,adaptedTemplateForToday(pending));pending.activeWorkout.exercises[0].sets[0].completed=true;
  expect(()=>cancelRepeatedWorkout(pending,{persist:()=>true})).toThrow(/logged sets/);
 });
+it('starts the moved plan workout after an unstarted repeat has expired',()=>{
+ const s=completed(fixture()),request={workoutId:s.workouts[0].id,displacedToDate:'2026-09-18'};
+ const pending=apply(s,proposeWorkoutToday(s,request)),repeat=adaptedTemplateForToday(pending);
+ const activeRepeat=startWorkout(pending,repeat);
+ vi.setSystemTime(new Date('2026-09-18T12:00:00'));
+ const restored=deserializeState(serializeState({...pending,selectedDate:isoDay()}));
+ const scheduled=adaptedTemplateForToday(restored),before=serializeState(restored);
+ expect(scheduled.logicalSessionId).toBeTruthy();
+ expect(startWorkout(restored,scheduled)).toMatchObject({
+  canonicalPlanDate:'2026-09-18',originalScheduledDate:'2026-09-17',
+  logicalSessionId:scheduled.logicalSessionId,workoutDateKey:'2026-09-18',
+ });
+ expect(serializeState(restored)).toBe(before);
+ expect(()=>startWorkout(restored,repeat)).toThrow('scheduled for another day');
+ expect(()=>startWorkout({...restored,activeWorkout:activeRepeat},scheduled)).toThrow('Finish or cancel');
+});
 it('applies both moves with an advancing clock rather than relying on identical timestamps',()=>{
  const s=fixture(),request={sessionId:monday(s).logicalSessionId,displacedToDate:'2026-09-18'},p=proposeWorkoutToday(s,request);
  vi.useRealTimers();const NativeDate=Date;let tick=0;const base=new NativeDate('2026-09-17T12:00:00').getTime();

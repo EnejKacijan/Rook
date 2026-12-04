@@ -3,6 +3,13 @@ import {addCalendarDays, createFlexibleWeekPlanner, flexibleSessionById, flexibl
 import {preparedExercise} from './workoutSessionStart.js';
 
 export const isRepeatAdjustment = value => value?.schemaVersion===1 && value.mode==='repeat';
+
+export function expireUnstartedRepeat(state, today = isoDay()) {
+  const pending = state.todayAdaptation;
+  if (!isRepeatAdjustment(pending) || !pending.date || pending.date >= today ||
+      state.activeWorkout?.adjustment?.id === pending.id) return state;
+  return { ...state, todayAdaptation: null };
+}
 export function cancelRepeatedWorkout(state,{persist=saveState}={}) {
   if(!isRepeatAdjustment(state.todayAdaptation))return state;
   if(state.activeWorkout && state.activeWorkout.adjustment?.id!==state.todayAdaptation.id)throw Error('Finish the active workout first.');

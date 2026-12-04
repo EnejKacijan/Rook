@@ -10,11 +10,11 @@ import {normalizeTemporaryScheduleDismissal} from './temporarySchedulePresentati
 import { assertTemporaryPlanState, temporaryOccurrenceWorkout, temporaryPlanBlockSkipRecords } from './temporaryPlan.js';
 import {reusableExerciseDefinition,reusableWorkoutStructure,assertWorkoutTemplates} from './workoutTemplateSchema.js';
 import {workoutElapsedSeconds} from './workoutTiming.js';
-import {preparedExercise,sessionStartSnapshot,restartBaseline} from './workoutSessionStart.js';
+import {preparedExercise,sessionStartSnapshot,restartBaseline,WorkoutStartError} from './workoutSessionStart.js';
 import {applySavedExerciseLoggingMode,normalizeExerciseLoggingPreferences} from './sessionLoggingSetup.js';
 import {exerciseInPlannedSlot, plannedExerciseSlot, plannedLoadChanged} from './workoutExerciseSlots.js';
 import {normalizeCoachConversations} from './coachConversations.js';
-import {repeatTemplate,isRepeatAdjustment,additionalRepeatForDate} from './useWorkoutToday.js';
+import {repeatTemplate,isRepeatAdjustment,additionalRepeatForDate,expireUnstartedRepeat} from './useWorkoutToday.js';
 import {recoveredWorkoutForDate} from './recoveredWorkout.js';
 import {workoutPerformedDate} from './workoutDates.js';
 export {workoutPerformedDate} from './workoutDates.js';
@@ -9221,43 +9221,47 @@ export function refreshWorkoutWarmup(workout, profile, program = null) {
   workout.warmup = next;
   return workout;
 }
-export function startWorkout(state, template) {
-  if(trainingRestForDate(state,isoDay())&&state.program?.days?.some(day=>day.id===template?.id))
-    throw Error('This is a planned rest week. Change your week choice before starting a plan workout.');
+export function startWorkout(state, template, startedAt = Date.now()) {
+  const today = isoDay(startedAt);
+  state = expireUnstartedRepeat(state, today);
+  if (isRepeatAdjustment(template?.todayOnlyAdjustment) && template.todayOnlyAdjustment.date !== today)
+    throw new WorkoutStartError("This repeat was scheduled for another day. Return to Today and choose a workout.");
+  if(trainingRestForDate(state,today)&&state.program?.days?.some(day=>day.id===template?.id))
+    throw new WorkoutStartError('This is a planned rest week. Change your week choice before starting a plan workout.');
   const extraRepeat = Boolean(template?.optionalSessionId && template.repeatedFromWorkoutId);
   if (extraRepeat) {
-    const saved = additionalRepeatForDate(state, isoDay());
+    const saved = additionalRepeatForDate(state, today);
     if (!saved || saved.optionalSessionId !== template.optionalSessionId ||
         state.workouts?.some(workout => workout.optionalSessionId === saved.optionalSessionId))
-      throw Error('This repeat is no longer scheduled for today.');
+      throw new WorkoutStartError('This repeat is no longer scheduled for today.');
     template = saved;
   }
   const recovered=Boolean(template?.recoveredMove);
   if(recovered){
-    const saved=recoveredWorkoutForDate(state,isoDay());
+    const saved=recoveredWorkoutForDate(state,today);
     if(!saved||saved.optionalSessionId!==template.optionalSessionId||state.workouts?.some(w=>w.optionalSessionId===saved.optionalSessionId&&w.completedAt))
-      throw Error('This one-off workout is no longer scheduled for today.');
+      throw new WorkoutStartError('This one-off workout is no longer scheduled for today.');
     template=saved;
     const gym=effectiveGymContext(state,template).profile;
     if(template.exercises.some(e=>!planEditorExerciseAllowed(exerciseCatalog[e.exerciseId]||(e.importedExercise?.id===e.exerciseId?e.importedExercise:null),gym)))
-      throw Error('This one-off workout no longer matches your equipment or restrictions.');
+      throw new WorkoutStartError('This one-off workout no longer matches your equipment or restrictions.');
   }
-  if(isRepeatAdjustment(state.todayAdaptation) && template?.todayOnlyAdjustment?.id!==state.todayAdaptation.id)throw Error('Finish or cancel the pending repeated workout first.');
+  if(isRepeatAdjustment(state.todayAdaptation) && template?.todayOnlyAdjustment?.id!==state.todayAdaptation.id)throw new WorkoutStartError('Finish or cancel the pending repeated workout first.');
   const combined=combinedAdjustment(state);
   if(combined&&template?.todayOnlyAdjustment?.id===combined.id&&template.exercises.some(e=>!planEditorExerciseAllowed(exerciseCatalog[e.exerciseId]||(e.importedExercise?.id===e.exerciseId?e.importedExercise:null),effectiveGymContext(state,{}).profile)))
-    throw new Error('Your equipment or restrictions changed. Cancel and review the combined workout again before starting.');
+    throw new WorkoutStartError('Your equipment or restrictions changed. Cancel and review the combined workout again before starting.');
   if(state.activeOptionalSession || combined && template?.todayOnlyAdjustment?.id!==combined.id)
-    throw new Error('Finish or cancel the temporary workout before starting another session.');
+    throw new WorkoutStartError('Finish or cancel the temporary workout before starting another session.');
   if (state.activeWorkout)
-    throw new Error("A workout is already in progress. Resume or finish it first.");
+    throw new WorkoutStartError("A workout is already in progress. Resume or finish it first.");
   const supersetErrors = validateSupersetExercises(template?.exercises || []);
-  if (supersetErrors.length) throw new Error(supersetErrors[0]);
+  if (supersetErrors.length) throw new WorkoutStartError(supersetErrors[0]);
   const trainingSafety = compileProfileTrainingSafety(
     state.profile,
     Object.values(exerciseCatalog),
   );
   if (trainingSafetyBlocks(trainingSafety.status))
-    throw new Error(trainingSafety.message || "Training restrictions need review.");
+    throw new WorkoutStartError(trainingSafety.message || "Training restrictions need review.");
   const effortConflict = (template.exercises || []).find((exercise) => {
     const minimumRir =
       trainingSafety.constraints.minRirByExerciseId?.[exercise.exerciseId];
@@ -9267,7 +9271,7 @@ export function startWorkout(state, template) {
     const item = exerciseCatalog[effortConflict.exerciseId];
     const minimumRir =
       trainingSafety.constraints.minRirByExerciseId[effortConflict.exerciseId];
-    throw new Error(
+    throw new WorkoutStartError(
       `${item?.name || "This exercise"} must stay at least ${minimumRir} reps in reserve because of the current training restrictions.`,
     );
   }
@@ -9276,13 +9280,12 @@ export function startWorkout(state, template) {
     return item && !exerciseAllowedByTrainingSafety(item, trainingSafety);
   });
   if (prohibited)
-    throw new Error(
+    throw new WorkoutStartError(
       `${exerciseName(prohibited)} conflicts with the current training restrictions.`,
     );
-  const startedAt = Date.now();
-  const occurrence=currentWeekSchedule(state,state.selectedDate || isoDay(startedAt)).find(item=>item.workoutId===template.id && (!template.logicalSessionId || (item.logicalSessionId || `${item.workoutId}:${item.originalDate}`)===template.logicalSessionId));
+  const occurrence=currentWeekSchedule(state,state.selectedDate || today,{includeDuration:false}).find(item=>item.workoutId===template.id && (!template.logicalSessionId || (item.logicalSessionId || `${item.workoutId}:${item.originalDate}`)===template.logicalSessionId));
   const logicalSessionId=template.logicalSessionId || (occurrence ? `${occurrence.workoutId}:${occurrence.originalDate}` : null);
-  const canonicalPlanDate = (extraRepeat ? isoDay(startedAt) : template.recoveredMove?.date) || occurrence?.scheduledDate || template.todayOnlyAdjustment?.date || state.selectedDate || isoDay(startedAt);
+  const canonicalPlanDate = (extraRepeat ? today : template.recoveredMove?.date) || occurrence?.scheduledDate || template.todayOnlyAdjustment?.date || state.selectedDate || today;
   const normalHistory = normalProgressionHistory(state.workouts);
   const source = {...template, programDayId:template.id};
   const workout = {

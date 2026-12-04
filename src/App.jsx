@@ -70,7 +70,8 @@ import {UseWorkoutTodaySheet} from './UseWorkoutTodaySheet.jsx';
 import {useCalendarDay} from './useCalendarDay.js';
 import {useContextPress} from './useContextPress.js';
 import {workoutDraftScope,ownsWorkoutDraft} from './workoutDraftScope.js';
-import {isRepeatAdjustment,cancelRepeatedWorkout,canUseWorkoutToday,proposeWorkoutToday,additionalRepeatForDate,removeAdditionalRepeat} from './useWorkoutToday.js';
+import { WorkoutStartError } from './workoutSessionStart.js';
+import {isRepeatAdjustment,cancelRepeatedWorkout,canUseWorkoutToday,proposeWorkoutToday,additionalRepeatForDate,removeAdditionalRepeat,expireUnstartedRepeat} from './useWorkoutToday.js';
 import {MissedWorkoutSummary} from './missedWorkoutPresentation.jsx';
 import {TemporaryScheduleSummary} from './TemporaryScheduleSummary.jsx';
 import { PlanProcessing as BuildingOverlay, finishPlanProcessing } from './PlanProcessing.jsx';
@@ -129,7 +130,7 @@ import {ProfileAccountEntry} from './ProfileAccountEntry.jsx';
 import { AccountAccessOptions } from './AccountAccessOptions.jsx';
 import { ACCOUNT_SYNC_LEDGER_KEY, recordAccountSyncDeleteIntent } from './accountSyncOutbox.js';
 import { getFirebaseSyncClient } from './firebaseSyncClient.js';
-import { hasEstablishedData, assertStateContinuity, assertHydrationCurrent, isPersistedReplacement, deleteLocalState, localRecoverySummary, recordStartupOutcome, invalidateStartupSession, withStorageTransaction } from './localStateStorage.js';
+import { hasEstablishedData, assertStateContinuity, assertHydrationCurrent, isPersistedReplacement, deleteLocalState, localRecoverySummary, storageDiagnostics, recordStartupOutcome, invalidateStartupSession, withStorageTransaction } from './localStateStorage.js';
 import { recoverInterruptedRestore } from './restoreTransaction.js';
 import { hasStoredWorkoutMedia, clearAllWorkoutMedia } from './workoutPhotos.js';
 import { moveReorderPreview } from './reorderPresentation.js';
@@ -5711,27 +5712,30 @@ export function Today({
           source: template.optionalSessionId ? "optional" : "plan",
           exerciseCount: template.exercises.length,
         });
-      if (isCombinedAdjustment(template.todayOnlyAdjustment) || isRepeatAdjustment(template.todayOnlyAdjustment)) {
-        const next = structuredClone(state);
-        next.activeWorkout = startWorkout(next, template);
-        if(isCombinedAdjustment(template.todayOnlyAdjustment)) {
-          next.todayAdaptation = null;
-          persistCombinedState(state, next, saveState);
-        } else if(!saveState(next))throw Error('Couldn’t save your workout. Try Start again.');
-        update(() => next, {planVersion:false, persistedState:next});
-      } else {
-        const next = structuredClone(state);
-        next.activeWorkout = startWorkout(next, template);
-        if (template.adapted && next.todayAdaptation?.date === selectedIso &&
-            next.todayAdaptation.programDayId === template.id) next.todayAdaptation = null;
-        if (!saveState(next)) throw Error('Couldn’t save your workout. Try Start again.');
-        update(() => next, { planVersion: false, persistedState: next });
+      const startedAt = Date.now();
+      const next = { ...expireUnstartedRepeat(state, isoDay(startedAt)), activeWorkout: startWorkout(state, template, startedAt) };
+      const combined = isCombinedAdjustment(template.todayOnlyAdjustment);
+      if (combined || (template.adapted && !isRepeatAdjustment(template.todayOnlyAdjustment) &&
+          next.todayAdaptation?.date === selectedIso && next.todayAdaptation.programDayId === template.id)) {
+        next.todayAdaptation = null;
       }
+      const persistStart = (value) => {
+        if (saveState(value, { reason: "workout-start" })) return true;
+        const { outcome } = storageDiagnostics();
+        if (outcome === "quota-error")
+          throw new WorkoutStartError("ROOK is out of local storage space. Back up your training before making storage changes.");
+        if (["state-changed", "hydration-required", "restore-in-progress"].includes(outcome))
+          throw new WorkoutStartError("ROOK couldn’t save the workout. Reopen the app to load the latest data and try again.");
+        throw new WorkoutStartError("ROOK couldn’t save the workout on this device. Your schedule is unchanged.");
+      };
+      if (combined) persistCombinedState(state, next, persistStart);
+      else persistStart(next);
+      update(() => next, { planVersion: false, persistedState: next });
       setPage("workout");
     } catch (error) {
       startLock.current = false;
       setStarting(false);
-      setStartError(showingOneOff&&error instanceof Error ? error.message : "Couldn’t start this workout. Please try again.");
+      setStartError(error instanceof WorkoutStartError ? error.message : "ROOK couldn’t prepare this workout. Reopen the app and try again.");
       console.error("Unable to start workout", error);
     }
   };

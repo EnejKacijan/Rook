@@ -8,9 +8,9 @@
   position: fixed;
   z-index: 15;
   bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
+  inset-inline: 0;
   width: min(100%, 500px);
+  margin-inline: auto;
   min-height: calc(var(--bottom-nav-height) + var(--rook-nav-safe-bottom));
   padding: 0 0 var(--rook-nav-safe-bottom);
   display: grid;
