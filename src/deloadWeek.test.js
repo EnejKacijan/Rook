@@ -1,7 +1,7 @@
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {blankState,buildProgram,plannedWorkoutForDate,currentWeekSchedule,startWorkout,completeWorkout,serializeState,deserializeState,possibleFatigueSignal} from './domain.js';
 import {createTrainingBlock,currentTrainingBlockWeek,prescribeTrainingBlockWorkout,trainingRestForDate} from './trainingBlocks.js';
-import {chooseDeloadWeek,needsDeloadChoice,canUndoDeloadChoice,undoDeloadChoice,deloadChoiceFingerprint} from './deloadWeek.js';
+import {chooseDeloadWeek,needsDeloadChoice,canUndoDeloadChoice,undoDeloadChoice,deloadChoiceFingerprint,visibleDeloadWeek} from './deloadWeek.js';
 import {missedFlexibleSessions,flexiblePlanFingerprint,flexibleWeekConflict,proposeFlexibleWeek,applyFlexibleWeek} from './flexibleWeek.js';
 import {isDeloadWorkout} from './progressionHistory.js';
 import {nextWorkoutAdvice} from './nextWorkoutAdvice.js';
@@ -26,6 +26,17 @@ beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-16T12:00:0
 afterEach(()=>vi.useRealTimers());
 
 describe('one choice for the deload week',()=>{
+  it('waits until Monday to show the choice after the last normal Friday workout',()=>{
+    vi.setSystemTime(new Date('2026-11-13T18:00:00'));
+    let state=deloadFixture({week:5});
+    for(const date of ['2026-11-09','2026-11-11','2026-11-13'])state=finish(state,date);
+    expect(state.program.trainingBlock.currentWeek).toBe(6);
+    expect(visibleDeloadWeek(state,'2026-11-13')).toBeNull();
+    expect(visibleDeloadWeek(state,'2026-11-15')).toBeNull();
+    expect(visibleDeloadWeek(state,'2026-11-16')?.mode).toBe('pending');
+    const rest=chooseDeloadWeek(state,{blockId:state.program.trainingBlock.id,weekNumber:6,mode:'rest'},new Date('2026-11-16T12:00:00').getTime());
+    expect(rest.program.trainingBlock.deloadChoices[6]).toMatchObject({restFrom:'2026-11-16',restThrough:'2026-11-22'});
+  });
   it('keeps deload recommended until the user explicitly chooses and preserves normal plan settings',()=>{
     const state=deloadFixture(),template=plannedWorkoutForDate(state);expect(needsDeloadChoice(state,template)).toBe(true);
     const next=choose(state,'deload');expect(needsDeloadChoice(next,plannedWorkoutForDate(next))).toBe(false);

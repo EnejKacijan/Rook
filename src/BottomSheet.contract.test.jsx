@@ -47,6 +47,45 @@ it('header changes inside a child component transfer the sole gesture owner to t
   expect(host.querySelectorAll('.modal-drag-handle')).toHaveLength(1);expect(old.isConnected).toBe(false);
   expect(host.querySelector('.modal-drag-handle').parentElement.matches('.sheet-header-chrome')).toBe(true);
 });
+it('keeps a fitting sheet still on a body drag and retains handle dismissal', () => {
+  const touch = (target, type, y) => act(() => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'touches', { value: type === 'touchend' ? [] : [{ clientX: 190, clientY: y }] });
+    target.dispatchEvent(event);
+  });
+  act(() => root.render(
+    <ModalLayer close={close} backgroundRef={{ current: null }}>
+      <main className="sheet replace-sheet">
+        <SheetHeader title="Short options" />
+        <div className="sheet-scroll"><button>Choose</button></div>
+      </main>
+    </ModalLayer>
+  ));
+  advance(300);
+  const panel = host.querySelector('.replace-sheet'), body = panel.querySelector('.sheet-scroll');
+  const handle = panel.querySelector('.modal-drag-handle');
+  Object.defineProperty(panel, 'offsetHeight', { value: 500 });
+  expect(panel.hasAttribute('data-rook-sheet-scroll')).toBe(true);
+  expect(body.hasAttribute('data-rook-sheet-scroll')).toBe(true);
+  for (const direction of [-1, 1]) {
+    touch(body, 'touchstart', 210);
+    touch(body, 'touchmove', 210 + direction * 24);
+    act(() => vi.advanceTimersToNextFrame());
+    expect(panel.style.transform).toBe('');
+    touch(body, 'touchend');
+  }
+  const pull = target => {
+    touch(target, 'touchstart', 150);
+    advance(250);
+    touch(target, 'touchmove', 310);
+    act(() => vi.advanceTimersToNextFrame());
+  };
+  pull(handle);
+  expect(panel.style.transform).toBe('translate3d(0, 160px, 0)');
+  touch(handle, 'touchend');
+  advance(220);
+  expect(close).toHaveBeenCalledOnce();
+});
 it('account confirmation drag and X are cancellation only, never sign-out',()=>{
   const signOut=vi.fn();act(()=>root.render(<AccountSyncPanel Modal={ModalLayer} sync={{linked:true,state:'synced',signOutAccount:signOut}}/>));
   const open=()=>act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent.startsWith('Sign out')).click());open();advance(300);

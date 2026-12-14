@@ -3,6 +3,21 @@ import {displayWeight,weightUnit,exerciseMeasure} from './domain.js';
 export function progressionPresentation(advice,exercise,units='kg') {
   if(!advice)return null;
   const timed=exerciseMeasure(exercise)==='seconds',max=exercise.repMax??exercise.repRange?.[1];
+  const deload=advice.deloadSuggestion;
+  if (deload) {
+    const loadLabel = value => `${displayWeight(value,units)} ${weightUnit(units)}`;
+    const countLabel = value => `${value} ${timed?'sec':'reps'}`;
+    const weight = deload.field === 'weight';
+    const valueLabel = weight ? loadLabel(deload.value) : countLabel(deload.value);
+    const target = exercise.repMin ?? exercise.repRange?.[0];
+    const values = [valueLabel, weight && target > 0 && countLabel(target),
+      !timed && exercise.targetRir != null && `${exercise.targetRir} RIR`].filter(Boolean).join(' · ');
+    const source = deload.fromHistory ? 'your last normal workout' : 'the load in your plan';
+    const reference = weight ? loadLabel(deload.reference) : countLabel(deload.reference);
+    const effort = timed ? 'Keep the hold easy and controlled.' : 'Stop with reps in reserve.';
+    return {heading:advice.title, action:`Recommended · ${values}`, valueLabel, tone:'neutral',
+      explanation:`A lighter starting point based on ${source} (${reference}). ${effort}`};
+  }
   const variation=/variation/.test(advice.title)||/same variation/.test(advice.detail),setup=variation?'variation':'load';
   let action;
   if(advice.weight)action=`${advice.title==='Consider a small increase'?'If effort was on target, try':'Try'} ${displayWeight(advice.weight,units)} ${weightUnit(units)} on your next working sets.`;

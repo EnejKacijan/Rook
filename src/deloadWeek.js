@@ -1,6 +1,6 @@
 import {sha256} from '@noble/hashes/sha2.js';
-import {isoDay,weekKey} from './domain.js';
-import {addCalendarDays,flexibleSessions,flexiblePlanFingerprint,flexibleWeekConflict} from './flexibleWeek.js';
+import {isoDay,weekKey,workoutPerformedDate} from './domain.js';
+import {addCalendarDays,effectiveWeekSchedule,flexibleSessionStatus,flexibleSessions,flexiblePlanFingerprint,flexibleWeekConflict} from './flexibleWeek.js';
 import {advanceTrainingBlockAfterWorkout,trainingRestForDate} from './trainingBlocks.js';
 import {combinedAdjustment} from './combinedWorkoutLifecycle.js';
 import {progressionHistory} from './progressionHistory.js';
@@ -104,9 +104,24 @@ export function chooseDeloadWeek(original,{blockId,weekNumber,mode,fingerprint},
   return next;
 }
 
+function deloadChoiceIsDue(state,{block,week},today) {
+  const belongsToDeload = workout => workout.trainingBlock?.blockId === block.id &&
+    workout.trainingBlock?.blockWeekNumber === week.weekNumber;
+  if (state.workouts.some(workout => workout.completedAt && !workout.optionalSessionId &&
+      belongsToDeload(workout) && workoutPerformedDate(workout) <= today)) return true;
+
+  // Finishing the last working session advances the block immediately. Wait
+  // until the calendar week with the next deload session to ask for a choice.
+  const endOfWeek = addCalendarDays(weekKey(today),6);
+  return effectiveWeekSchedule(state,today,{includeDuration:false}).some(item =>
+    item.scheduledDate >= today && item.scheduledDate <= endOfWeek &&
+    belongsToDeload(item.workout) && flexibleSessionStatus(state,item,today) === 'planned');
+}
+
 export function visibleDeloadWeek(state,today=isoDay()){
   const rest=trainingRestForDate(state,today),context=deloadWeekContext(state);
   if(rest)return {mode:'rest',rest,changeable:rest.blockId===state.program?.trainingBlock?.id&&canUndoDeloadChoice(state)};
-  if(context&&!context.block.completed)return {mode:context.choice?.mode||'pending',...context,changeable:!state.activeWorkout&&!state.activeOptionalSession};
+  if(context&&!context.block.completed&&(context.choice||deloadChoiceIsDue(state,context,today)))
+    return {mode:context.choice?.mode||'pending',...context,changeable:!state.activeWorkout&&!state.activeOptionalSession};
   return null;
 }

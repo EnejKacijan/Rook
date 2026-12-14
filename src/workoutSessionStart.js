@@ -55,6 +55,7 @@ export function sessionStartSnapshot(prepared) {
   return {
     exercises: prepared.exercises.map(preparedExercise),
     warmup: preparedWarmup(prepared.warmup),
+    ...(prepared.useRookWarmup ? { useRookWarmup: true } : {}),
   };
 }
 

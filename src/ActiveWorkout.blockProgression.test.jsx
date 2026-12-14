@@ -3,14 +3,15 @@ import {createRoot} from 'react-dom/client';
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 import {ActiveWorkout,Detail} from './App.jsx';
 import {createReturningUserFixture} from './demoFixture.js';
-import {startWorkout} from './domain.js';
+import {startWorkout,serializeState,deserializeState} from './domain.js';
 import {createTrainingBlock,prescribeTrainingBlockWorkout} from './trainingBlocks.js';
 import {nextWorkoutAdvice} from './nextWorkoutAdvice.js';
 import {prepareProgressionApply} from './progressionApply.js';
+import {forgetStorageSession} from './localStateStorage.js';
 
 let root,host,current;
 beforeEach(()=>{
-  globalThis.IS_REACT_ACT_ENVIRONMENT=true;vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-25T12:00:00'));sessionStorage.clear();
+  globalThis.IS_REACT_ACT_ENVIRONMENT=true;vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-25T12:00:00'));sessionStorage.clear();localStorage.clear();forgetStorageSession();
   vi.stubGlobal('matchMedia',()=>({matches:true,addEventListener(){},removeEventListener(){}}));
   vi.stubGlobal('requestAnimationFrame',fn=>setTimeout(fn,0));vi.stubGlobal('cancelAnimationFrame',clearTimeout);
   vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
@@ -43,11 +44,53 @@ it('shows confirmation guidance instead of hiding advice after a planned RIR tra
   mount(fixture(3,{legacy:true}));expect(host.querySelector('.recommendation').textContent).toContain('Repeat to confirm');
   expect(host.querySelector('.progression-apply-action')).toBeNull();
 });
-it('labels deload, displays its reduced targets, and has no increase action or normal PR badge',()=>{
-  mount(fixture(4));expect(host.textContent).toContain('Deload · recovery session');
-  expect(host.querySelector('.exercise-meta').textContent).toContain('2 × 6–10');expect(host.querySelector('.recommendation').textContent).toContain('Planned deload');
-  expect(host.querySelector('.progression-apply-action')).toBeNull();expect(current.activeWorkout.exercises[0].targetRir).toBe(4);
-  expect(current.activeWorkout.exercises[0].sets.every(set=>set.reps===6&&!set.completed)).toBe(true);
+it('offers a lighter deload load and applies it explicitly to the reduced set target, with Undo',()=>{
+  const state=fixture(4),history=structuredClone(state.workouts);
+  mount(state);expect(host.textContent).toContain('Deload · recovery session');
+  expect(host.querySelector('.exercise-meta').textContent).toContain('2 × 6–10');
+  const tip=()=>host.querySelector('.recommendation');
+  expect(tip().textContent).toContain('Planned deload');
+  expect(tip().textContent).toContain('Recommended · 45 kg · 6 reps · 4 RIR');
+  expect(current.activeWorkout.exercises[0].sets.map(set=>set.weight)).toEqual([50,50]);
+  act(()=>tip().querySelector('.progression-apply-action button').click());
+  const sets=current.activeWorkout.exercises[0].sets;
+  expect(sets.map(({weight,reps,rir,completed})=>[weight,reps,rir,completed])).toEqual([[45,6,null,false],[45,6,null,false]]);
+  expect(tip().textContent).toContain('Applied to this workout');
+  expect(current.workouts).toEqual(history);
+  expect(deserializeState(serializeState(current),{strict:true}).activeWorkout.exercises[0].sets[0].weight).toBe(45);
+  act(()=>[...host.querySelectorAll('button')].find(button=>button.textContent.trim()==='Undo').click());
+  expect(current.activeWorkout.exercises[0].sets.map(set=>set.weight)).toEqual([50,50]);
+});
+
+it('uses normal slot evidence even when a prior deload or another workout has a different load',()=>{
+  const state=fixture(4),active=state.activeWorkout,exercise=active.exercises[0];
+  const normal=state.workouts.at(-1),other=structuredClone(normal),deload=structuredClone(normal);
+  other.id='other-slot';other.programDayId=state.program.days[1].id;other.completedAt='2026-11-20T12:00:00Z';other.exercises[0].sets.forEach(set=>set.weight=80);
+  deload.id='earlier-recovery';deload.trainingBlock.plannedDeload=true;deload.completedAt='2026-11-22T12:00:00Z';deload.exercises[0].sets.forEach(set=>set.weight=35);
+  state.workouts.push(other,deload);
+  const advice=nextWorkoutAdvice(exercise,state.workouts,state.profile,state);
+  expect(advice.deloadSuggestion).toMatchObject({field:'weight',value:45,reference:50});
+  exercise.sets[0].completed=true;
+  Object.assign(exercise.sets[1],{weight:40,weightEntryMode:'manual',weightProvenance:'explicit'});
+  expect(prepareProgressionApply(state,{sessionId:active.id,exerciseId:exercise.id,advice,units:state.profile.units}).state).toBe(state);
+  state.workouts=[];
+  expect(nextWorkoutAdvice(exercise,[],state.profile,state).deloadSuggestion).toBeUndefined();
+});
+
+it('offers an easier timed hold for an unloaded exercise and can apply it without assigning weight',()=>{
+  const state=fixture(4),active=state.activeWorkout,exercise=active.exercises[0];
+  const setup={exerciseId:'plank',loadRequirement:'none',measure:'seconds',repMin:40,repMax:40,targetRir:null};
+  Object.assign(state.program.days[0].exercises[0],setup);
+  Object.assign(exercise,setup);
+  exercise.sets.forEach(set=>Object.assign(set,{weight:null,reps:40}));
+  for(const session of state.workouts){
+    Object.assign(session.exercises[0],setup);
+    session.exercises[0].sets.forEach(set=>Object.assign(set,{weight:null,reps:40}));
+  }
+  const advice=nextWorkoutAdvice(exercise,state.workouts,state.profile,state);
+  expect(advice.deloadSuggestion).toMatchObject({field:'reps',value:32});
+  const result=prepareProgressionApply(state,{sessionId:active.id,exerciseId:exercise.id,advice,units:state.profile.units});
+  expect(result.state.activeWorkout.exercises[0].sets.map(set=>[set.weight,set.reps])).toEqual([[null,32],[null,32]]);
 });
 it('shows the last normal load for the same planned workout after deload',()=>{
   mount(fixture(1,{afterDeload:true}));

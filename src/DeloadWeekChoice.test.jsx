@@ -40,7 +40,7 @@ function mount(initial=fixture()){
   act(()=>root.render(<Harness/>));advance();
 }
 it('offers all three options before starting, with deload recommended and no silent selection',()=>{
-  mount();expect(host.querySelector('.deload-week-notice').textContent).toContain('Deload week');click(button('CHOOSE THIS WEEK'));
+  mount();expect(host.querySelector('.deload-week-notice').textContent).toContain('Deload week');click(button('CHOOSE DELOAD OPTION'));
   expect(host.querySelectorAll('[role="radio"]')).toHaveLength(3);expect(radio(0).getAttribute('aria-checked')).toBe('true');
   expect(radio(0).textContent).toContain('Recommended');expect(current.program.trainingBlock.deloadChoices).toBeUndefined();expect(current.activeWorkout).toBeNull();
 });
@@ -60,7 +60,7 @@ it('takes a whole rest week with one apply and can undo the choice from Today',(
   expect(current.workouts).toHaveLength(0);expect(current.program.trainingBlock.completed).toBe(true);
   expect(host.querySelector('.deload-week-notice').textContent).toContain('Rest week');expect(button('START WORKOUT')).toBeUndefined();expect(button('REVIEW BLOCK')).toBeTruthy();
   click(button('Change'));click(button('UNDO CHOICE'));
-  expect(current.program.trainingBlock.completed).toBe(false);expect(current.program.trainingBlock.deloadChoices).toBeUndefined();expect(button('CHOOSE THIS WEEK')).toBeTruthy();
+  expect(current.program.trainingBlock.completed).toBe(false);expect(current.program.trainingBlock.deloadChoices).toBeUndefined();expect(button('CHOOSE DELOAD OPTION')).toBeTruthy();
 });
 it('preserves the old schedule and keeps the choice open when saving fails',()=>{
   const initial=fixture();expect(saveState(initial)).toBe(true);mount(initial);click(button('Choose'));click(radio(2));

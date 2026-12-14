@@ -57,6 +57,52 @@ it('failed persistence keeps the original live session, confirmation and rest ti
 it('a pristine workout retains the header menu with Restart disabled',()=>{
  mount(fixture('planned',false));expect(button('Workout options').disabled).toBe(false);open();expect(host.querySelector('.workout-restart-option').disabled).toBe(true);
 });
+
+it('switches between a custom and ROOK warm-up in this session and restores each checklist', () => {
+  const state = createReturningUserFixture(0);
+  state.profile.showExerciseImages = false;
+  state.profile.recommendedWarmupsEnabled = true;
+  state.profile.rampUpSetsEnabled = true;
+  const day = state.program.days[0];
+  day.warmupPlan = { mode: 'custom', items: [{ id: 'my-walk', label: 'My warm-up walk', minutes: 3 }] };
+  state.activeWorkout = domain.startWorkout(state, day);
+  mount(state);
+  const check = () => host.querySelector('.warmup-check-row[role="checkbox"]');
+  const switchWarmup = () => {
+    open();
+    const action = host.querySelector('.warmup-source-action');
+    expect(action.textContent).toContain(current.activeWorkout.useRookWarmup ? 'Use plan warm-up' : 'Use ROOK warm-up');
+    click(action);
+    expect(detail).toBeNull();
+  };
+  expect(check().textContent).toContain('My warm-up walk');
+  click(check());
+  switchWarmup();
+  expect(host.querySelector('.workout-warmup-toggle').textContent).toContain('ROOK warm-up');
+  expect(check().getAttribute('aria-checked')).toBe('false');
+  click(check());
+
+  const reloaded = domain.loadState();
+  expect(reloaded.activeWorkout.useRookWarmup).toBe(true);
+  act(() => root.render(null));
+  mount(reloaded);
+  switchWarmup();
+  expect(check().textContent).toContain('My warm-up walk');
+  expect(check().getAttribute('aria-checked')).toBe('true');
+  switchWarmup();
+  expect(check().getAttribute('aria-checked')).toBe('true');
+  expect(current.activeWorkout.exercises).toEqual(state.activeWorkout.exercises);
+  expect(current.program.days[0].warmupPlan).toEqual(day.warmupPlan);
+
+  open();
+  request();
+  click(host.querySelector('.workout-restart-danger'));
+  expect(current.activeWorkout.useRookWarmup).toBeUndefined();
+  expect(current.activeWorkout.alternateWarmup).toBeUndefined();
+  expect(check().textContent).toContain('My warm-up walk');
+  expect(check().getAttribute('aria-checked')).toBe('false');
+});
+
 it('legacy visited timestamps do not show Started labels before or after restart; prepared values survive reload',()=>{
  const s=repeatedRestartFixture({legacySnapshot:true});mount(s);
  expect(host.querySelector('.up-next-queue').textContent).toContain('Hack Squat');

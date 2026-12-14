@@ -1,25 +1,28 @@
-import React,{useRef,useState} from 'react';
+import React,{useState} from 'react';
 import {isoDay} from './domain.js';
 import {addCalendarDays} from './flexibleWeek.js';
 import {deloadWeekContext,visibleDeloadWeek,chooseDeloadWeek,deloadChoiceFingerprint,canUndoDeloadChoice,undoDeloadChoice} from './deloadWeek.js';
 import {useDurableAction} from './useDurableAction.js';
 import {SheetActionFooter} from './SheetActionFooter.jsx';
+import {useCalendarDay} from './useCalendarDay.js';
 import './deloadWeek.css';
 
 const dateLabel=date=>new Intl.DateTimeFormat('en',{month:'short',day:'numeric'}).format(new Date(`${date}T12:00:00`));
 export function DeloadWeekNotice({state,setDetail,today=isoDay()}){
+  if(state.activeWorkout||state.activeOptionalSession)return null;
   const view=visibleDeloadWeek(state,today);
-  if(!view||state.activeWorkout||state.activeOptionalSession)return null;
-  const title={pending:'Deload week',deload:'Deload training this week',normal:'Normal training this week',rest:'Rest week'}[view.mode];
+  if(!view)return null;
+  const title={pending:'Deload week',deload:'Deload training',normal:'Normal training',rest:'Rest week'}[view.mode];
   const blockId=view.block?.id||view.rest?.blockId,weekNumber=view.week?.weekNumber||view.rest?.weekNumber;
-  return <section className="deload-week-notice" aria-label="This week’s training choice">
-    <div><strong>{title}</strong><small>{view.mode==='rest'?`${dateLabel(view.rest.restFrom)} – ${dateLabel(view.rest.restThrough)} · Planned recovery`:view.mode==='pending'?'Choose training or a full week of rest.':'Applies to this week only.'}</small></div>
+  return <section className="deload-week-notice" aria-label="Deload week choice">
+    <div><strong>{title}</strong><small>{view.mode==='rest'?`${dateLabel(view.rest.restFrom)} – ${dateLabel(view.rest.restThrough)} · Planned recovery`:view.mode==='pending'?'Choose training or a full week of rest.':'Selected for the deload week.'}</small></div>
     {view.changeable&&<button type="button" className="text-button" onClick={()=>setDetail({deloadWeek:{blockId,weekNumber}})}>{view.mode==='pending'?'Choose':'Change'}</button>}
   </section>;
 }
 
 export function DeloadWeekChoice({state,update,close,Header,request}){
-  const screen=useRef(null),{commit}=useDurableAction(state,update);
+  const {commit}=useDurableAction(state,update);
+  const today=useCalendarDay();
   const block=state.program?.trainingBlock,week=block?.weeks.find(item=>item.weekNumber===request.weekNumber);
   const choice=block?.deloadChoices?.[request.weekNumber];
   const [mode,setMode]=useState(choice?.mode||'deload'),[error,setError]=useState('');
@@ -33,11 +36,11 @@ export function DeloadWeekChoice({state,update,close,Header,request}){
     try{commit(current=>chooseDeloadWeek(current,{...request,mode,fingerprint}));close();}catch(cause){setError(cause.message);}
   };
   const undo=()=>{try{commit(undoDeloadChoice);close();}catch(cause){setError(cause.message);}};
-  const restFrom=choice?.mode==='rest'?choice.restFrom:isoDay(),restThrough=choice?.mode==='rest'?choice.restThrough:addCalendarDays(isoDay(),6);
-  return <main ref={screen} className="screen detail-screen deload-week-sheet">
-    <Header title="This week" onClose={close}/>
-    <h1>How do you want to train?</h1>
-    <p>Week {request.weekNumber} of {block?.totalWeeks} · Deload scheduled</p>
+  const restFrom=choice?.mode==='rest'?choice.restFrom:today,restThrough=choice?.mode==='rest'?choice.restThrough:addCalendarDays(today,6);
+  return <main className="screen detail-screen deload-week-sheet">
+    <Header title="Deload week" onClose={close}/>
+    <h1>Deload week</h1>
+    <p>Week {request.weekNumber} of {block?.totalWeeks} · Choose how to train</p>
     <div className="deload-week-options" role="radiogroup" aria-label="Training for this deload week">
       {[
         ['deload','Deload training','Fewer sets, more reps in reserve.'],
@@ -52,8 +55,7 @@ export function DeloadWeekChoice({state,update,close,Header,request}){
         <span className="deload-week-radio" aria-hidden="true">{mode===value?'✓':''}</span>
       </button>)}
     </div>
-    <p className="sheet-footnote">This week only. Logged workouts stay in your history.</p>
-    {!available&&<p role="status" className="sheet-footnote">{active?'Finish or discard the active session before changing this week.':'This week has already moved on. Your logged workouts are kept.'}</p>}
+    {!available&&<p role="status" className="sheet-footnote">{active?'Finish or discard the active session before changing the deload choice.':'This deload choice is no longer available.'}</p>}
     {error&&<p role="alert" className="deload-week-error">{error}</p>}
     <SheetActionFooter><button type="button" className="button primary" disabled={!available} onClick={apply}>{mode==='rest'?'REST FOR 7 DAYS':mode==='normal'?'USE NORMAL TRAINING':'USE DELOAD TRAINING'}</button>
       {undoable&&<button type="button" className="button quiet" onClick={undo}>UNDO CHOICE</button>}

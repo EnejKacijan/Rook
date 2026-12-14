@@ -9,6 +9,14 @@ const eligible = set => set && !set.completed && set.planned !== false && !set.a
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export function progressionApplyTargets(exercise,advice){
   if(advice?.afterDeload)return [];
+  const deload=advice?.deloadSuggestion;
+  if(deload) return (exercise?.sets || []).filter(set => {
+    if (!eligible(set) || set.completedAt || set.touched && !set.weightEntryMode && !set.repsEntryMode && !set.rirEntryMode) return false;
+    if (deload.field === 'reps') return !set.sides && !set.repsEntryMode &&
+      (set.reps == null || set.reps > deload.value);
+    return !userEditedWeight(set) && !['manual','history'].includes(set.weightEntryMode) && set.weightProvenance !== 'explicit' &&
+      (Number(set.weight) > deload.value || set.weight == null && set.weightProvenance !== 'history');
+  });
   const increase=advice?.repIncrease;
   if(increase){
     const set=exercise?.sets?.[increase.setIndex];
@@ -33,12 +41,14 @@ export function prepareProgressionApply(state,{sessionId,exerciseId,advice,units
   const sets=exercise.sets.map(set=>{
     if(!ids.has(set.id)){previous=null;return set;}
     const after={...set,touched:true};
-    const fields=current.repIncrease?repFields:loadFields;
-    if(current.repIncrease){
-      Object.assign(after,{reps:current.repIncrease.to,repsEntryMode:'progression'});
+    const deload=current.deloadSuggestion;
+    const changesReps=current.repIncrease || deload?.field==='reps';
+    const fields=changesReps?repFields:loadFields;
+    if(changesReps){
+      Object.assign(after,{reps:deload?.value ?? current.repIncrease.to,repsEntryMode:deload?'deload':'progression'});
       delete after.repsSourceSetId;
     }else{
-      Object.assign(after,{weight:current.weight,weightEntryMode:previous?'auto':'manual',weightProvenance:'progression'});
+      Object.assign(after,{weight:deload?.value ?? current.weight,weightEntryMode:previous?'auto':'manual',weightProvenance:deload?'deload':'progression'});
       if(previous)after.weightSourceSetId=previous.id;else delete after.weightSourceSetId;
     }
     patches.push({setId:set.id,after:structuredClone(after),patch:fields.map(key=>({key,existed:Object.hasOwn(set,key),value:structuredClone(set[key])}))});

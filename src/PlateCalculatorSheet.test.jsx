@@ -107,7 +107,13 @@ it('setup saves only through the existing Save action and returns to the same ca
   expect(panel().matches('.plate-calculator-sheet')).toBe(true);expect(panel().querySelector('h2').textContent).toContain('lb');expect(current.gymProfiles[0].plateSetup.unit).toBe('lb');expect(current.activeWorkout).toEqual(workout);expect(closed).not.toHaveBeenCalled();
 });
 it('scrolled setup content owns downward movement, then hands a deliberate pull to the shared dismiss path at top',()=>{
-  mount();configure();const target=panel(),input=target.querySelector('input');target.scrollTop=180;
+  mount();configure();const target=panel(),input=target.querySelector('input');
+  Object.defineProperties(target,{
+    clientHeight:{value:500},scrollHeight:{value:760},
+  });
+  act(()=>window.dispatchEvent(new Event('resize')));
+  expect(target.hasAttribute('data-rook-overflow-scroll')).toBe(true);
+  target.scrollTop=180;
   touch('touchstart',input,100);advance(100);const scroll=touch('touchmove',input,180);expect(scroll.defaultPrevented).toBe(false);expect(target.style.transform).toBe('');expect(closed).not.toHaveBeenCalled();
   target.scrollTop=0;touch('touchmove',input,200);expect(target.style.transform).toBe('');advance(200);touch('touchmove',input,350);act(()=>vi.advanceTimersToNextFrame());expect(target.style.transform).toBe('translate3d(0, 150px, 0)');touch('touchend',input,350);expectClosed(structuredClone(current));
 });

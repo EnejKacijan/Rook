@@ -1,11 +1,30 @@
 import {refreshWorkoutWarmup} from './domain.js';
-import {canRemoveUpNext,hasLoggedExerciseProgress} from './upNextRemoval.js';
+import {canRemoveUpNext,hasLoggedExerciseProgress,hasLoggedWorkingSets} from './upNextRemoval.js';
 
 export function canMoveCurrentToUpNext(workout,id) {
   const index=workout?.exerciseIndex ?? -1;
   const current=workout?.exercises?.[index],next=workout?.exercises?.[index+1];
   return Boolean(current?.id===id && next && !current.supersetId && !next.supersetId &&
-    !hasLoggedExerciseProgress(workout,id) && !hasLoggedExerciseProgress(workout,next.id));
+    !hasLoggedWorkingSets(current) && !hasLoggedExerciseProgress(workout,next.id));
+}
+
+// Ramp prescriptions can change when a lift moves later. Keep the actual
+// checked ramp sets with that lift instead of checking off newly suggested loads.
+function preserveMovedRamp(workout, previousStage, exerciseIndex) {
+  const warmup = workout.warmup;
+  if (!warmup || !previousStage?.rampUpSets?.some(entry => entry.sets.some(set => set.completed))) return;
+  const {exerciseInstanceId, general, movementPreparation, instructions, estimatedMinutes, ...stage} = previousStage;
+  const rampUpSets = stage.rampUpSets.map(entry => ({...structuredClone(entry), exerciseIndex}));
+  const minutesBeforeRamps = [...(general || []), ...(movementPreparation || [])].reduce((sum,item) => sum + (item.minutes || 0), 0);
+  const rampMinutes = estimatedMinutes == null
+    ? Math.ceil(rampUpSets.reduce((sum,entry) => sum + entry.sets.length, 0) * 0.5)
+    : estimatedMinutes - minutesBeforeRamps;
+  const moved = {...stage, exerciseInstanceId, exerciseIndex, general:[], movementPreparation:[],
+    estimatedMinutes:Math.max(1,rampMinutes), rampUpSets};
+  warmup.stages = [...warmup.stages.filter(item => item.exerciseInstanceId !== exerciseInstanceId), moved]
+    .sort((a,b) => a.exerciseIndex - b.exerciseIndex);
+  warmup.rampUpSets = [...warmup.rampUpSets.filter(entry => entry.exerciseInstanceId !== exerciseInstanceId), ...rampUpSets]
+    .sort((a,b) => a.exerciseIndex - b.exerciseIndex);
 }
 
 export function moveCurrentToUpNext(state,{sessionId,currentId,nextId}) {
@@ -16,6 +35,8 @@ export function moveCurrentToUpNext(state,{sessionId,currentId,nextId}) {
   [exercises[index],exercises[index+1]]=[exercises[index+1],exercises[index]];
   const workout={...active,exercises,updatedAt:Date.now()};
   refreshWorkoutWarmup(workout,state.profile,state.program);
+  const previousStage = active.warmup?.stages?.find(stage => stage.exerciseInstanceId === currentId);
+  preserveMovedRamp(workout, previousStage, index + 1);
   return {...state,activeWorkout:workout};
 }
 

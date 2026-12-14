@@ -1,5 +1,6 @@
 import { progressionFor } from './domain.js';
 import { sessionFeedbackLabel } from './sessionFeedback.js';
+import {deloadRecommendation} from './deloadRecommendation.js';
 import {progressionHistory,isDeloadWorkout} from './progressionHistory.js';
 import {currentTrainingBlockWeek} from './trainingBlocks.js';
 import {exerciseInPlannedSlot, plannedExerciseSlot} from './workoutExerciseSlots.js';
@@ -10,7 +11,10 @@ import {exerciseInPlannedSlot, plannedExerciseSlot} from './workoutExerciseSlots
 export function nextWorkoutAdvice(exercise, history, profile, state=null) {
   let advice = progressionFor(exercise, history, profile,state);
   if (!advice) return null;
-  if(advice.title==='Planned deload')return advice;
+  if(advice.title==='Planned deload') {
+    const suggestion=deloadRecommendation(exercise,history,profile,state);
+    return suggestion ? {...advice,deloadSuggestion:suggestion} : advice;
+  }
   const block=state?.program?.trainingBlock;
   if(!block?.completed&&currentTrainingBlockWeek(state)?.phase==='deload')
     advice={...advice,afterDeload:true,detail:`For your next normal workout after deload. ${advice.detail}`};

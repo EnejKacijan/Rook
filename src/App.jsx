@@ -36,7 +36,7 @@ import {WorkoutPreparation} from './WorkoutPreparation.jsx';
 import {ReorderHandle} from './ReorderHandle.jsx';
 import {OverflowIcon} from './OverflowIcon.jsx';
 import {useTrainingReorder} from './useTrainingReorder.js';
-import {ScrollBoundary} from './ScrollBoundary.jsx';
+import {bindSheetScrollBoundaries, isFittingSheet, ScrollBoundary} from './ScrollBoundary.jsx';
 import {UpNextReorderPreview} from './UpNextReorderPreview.jsx';
 import {upNextReorderGroups,reorderUpNext,upNextMoveRequest,canMoveCurrentToUpNext,moveCurrentToUpNext} from './upNextReorder.js';
 import {useDurableAction} from './useDurableAction.js';
@@ -58,7 +58,7 @@ import {trainingStyleFor} from './trainingStyle.js';
 import {stopFollowingPlan} from './stopFollowingPlan.js';
 import { SwipeActionRow, useSwipeActionList, useExerciseRemoveUndo } from './SwipeActionRow.jsx';
 import { useTransientSnackbar } from './TransientSnackbar.jsx';
-import { canRemoveUpNext, hasMeaningfulExerciseProgress, hasLoggedExerciseProgress, removeUpNext, undoUpNextRemoval, canUndoUpNextRemoval, canRemoveCurrentExercise, removeCurrentExercise, canUndoCurrentExerciseRemoval, undoCurrentExerciseRemoval } from './upNextRemoval.js';
+import { canRemoveUpNext, hasMeaningfulExerciseProgress, hasLoggedExerciseProgress, hasLoggedWorkingSets, removeUpNext, undoUpNextRemoval, canUndoUpNextRemoval, canRemoveCurrentExercise, removeCurrentExercise, canUndoCurrentExerciseRemoval, undoCurrentExerciseRemoval } from './upNextRemoval.js';
 import {changeSessionLoggingMode,clearSavedExerciseLoggingMode,resolveSessionLoggingChoice,savedExerciseLoggingMode,sessionLoggingChoice,supportsPerSideLogging} from './sessionLoggingSetup.js';
 import {persistCoachEntry,enterCoachConversation,pendingCoachWorkflows,touchCoachConversation,hasCoachDraft} from './coachConversations.js';
 import {applyCoachRequestResult,createCoachReplyCommit} from './coachRequestResult.js';
@@ -378,6 +378,7 @@ import {
   removeExerciseFromWeeklyPlan,
   reorderExercisesForOccurrence,
   restartActiveWorkout,
+  setWorkoutWarmupSource,
   resumeCompletedWorkout,
   resumeOptionalSession,
   restoreOccurrenceOverride,
@@ -1777,6 +1778,8 @@ export function bindScrollableSheetTouch({
       velocity: 0,
       distance: 0,
       dragging: false,
+      fixed: !fromHandle && !surface.classList.contains('drag-anywhere') && isFittingSheet(surface),
+      swiped: false,
       canDrag: fromHandle || scrollOwner.scrollTop <= 0,
       lockedScroll: Boolean(results && scrollOwner === results && results.scrollTop > 0),
       nestedResults: Boolean(results && scrollOwner === results),
@@ -1785,10 +1788,16 @@ export function bindScrollableSheetTouch({
   const move = (event) => {
     if (!touch || disabled()) return;
     if (event.touches.length !== 1) { finish(true); return; }
-    if (!touch.dragging && !event.cancelable) { touch = null; return; }
     const y = event.touches[0].clientY;
     if (surface.dataset.edgeBackActive === 'true' || (surface.dataset.edgeBackSurface === 'true' && !touch.dragging && Math.abs(event.touches[0].clientX - touch.startX) > Math.abs(y - touch.startY) * 1.4 && Math.abs(event.touches[0].clientX - touch.startX) > 10)) { touch = null; return; }
     const dx = event.touches[0].clientX - touch.startX;
+    if (touch.fixed) {
+      // Suppress a swipe's trailing activation even when the sheet stays put.
+      const dy = Math.abs(y - touch.startY);
+      if (dy >= 7 && dy >= Math.abs(dx)) touch.swiped = true;
+      return;
+    }
+    if (!touch.dragging && !event.cancelable) { touch = null; return; }
     if (!touch.dragging && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(y - touch.startY) * 1.4) { touch = null; return; }
     if (touch.lockedScroll) return;
     const now = performance.now();
@@ -1827,8 +1836,8 @@ export function bindScrollableSheetTouch({
     if (!touch) return;
     const gesture = touch;
     touch = null;
+    if (gesture.dragging || gesture.swiped) suppressClickUntil = performance.now() + 350;
     if (!gesture.dragging) return;
-    suppressClickUntil = performance.now() + 350;
     surface.classList.remove("is-dragging");
     const dismiss = !cancelled && shouldDismissSheet(
       gesture.distance, gesture.velocity, surface.offsetHeight,
@@ -2047,6 +2056,7 @@ export function ModalLayer({ children, close, backgroundRef, presentation = "she
         stableTop: panel?.dataset.sheetViewport === 'stable-top',
       });
       const releaseEntry = prepareSheetEntry(panel);
+      const releaseScroll = presentation === 'sheet' && panel ? bindSheetScrollBoundaries(panel) : null;
       // A nested destination can replace the panel without remounting its modal.
       // Keep focus within that destination while preserving document/scroll ownership.
       const focusFrame = replacing ? requestAnimationFrame(() => {
@@ -2057,7 +2067,7 @@ export function ModalLayer({ children, close, backgroundRef, presentation = "she
       }) : null;
       release = () => {
         if (focusFrame !== null) cancelAnimationFrame(focusFrame);
-        releaseEntry(); releaseViewport();
+        releaseScroll?.(); releaseEntry(); releaseViewport();
       };
     };
     bindPanel();
@@ -5863,7 +5873,7 @@ export function Today({
                 aria-busy={starting}
               >
                 <span aria-live="polite">
-                  {starting ? "STARTING…" : chooseDeloadWeekFirst?'CHOOSE THIS WEEK':(selectedIso > isoDay() && weekKey(selectedIso) === weekKey() ? "START TODAY" : "START WORKOUT")}
+                  {starting ? "STARTING…" : chooseDeloadWeekFirst?'CHOOSE DELOAD OPTION':(selectedIso > isoDay() && weekKey(selectedIso) === weekKey() ? "START TODAY" : "START WORKOUT")}
                 </span>
               </Button>
               {viewingToday && recurringTemplate && !isRepeatAdjustment(session.todayOnlyAdjustment) && !todayEditMode && (
@@ -6650,11 +6660,18 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
   const progressionCopy=progressionPresentation(recommendation,exercise,state.profile.units);
   const progressionTargets=progressionApplyTargets(exercise,recommendation);
   const repIncrease=recommendation?.afterDeload?null:recommendation?.repIncrease;
+  const deloadSuggestion=recommendation?.deloadSuggestion;
   const repTarget=exercise.sets[repIncrease?.setIndex];
-  const recommendationApplied = repIncrease
+  const recommendationApplied = deloadSuggestion
+    ? !progressionTargets.length && remainingSets.some(set => deloadSuggestion.field === 'weight'
+      ? set.weightProvenance === 'deload' && Number(set.weight) === deloadSuggestion.value
+      : set.repsEntryMode === 'deload' && set.reps === deloadSuggestion.value)
+    : repIncrease
     ? !repTarget?.completed && repTarget?.repsEntryMode==='progression' && repTarget.reps===repIncrease.to
     : Boolean(recommendation?.weight && !progressionTargets.length && remainingSets.some(set=>set.weightProvenance==='progression'&&Number(set.weight)===Number(recommendation.weight)));
   const unit = weightUnit(state.profile.units);
+  const recommendationValue = deloadSuggestion ? progressionCopy.valueLabel
+    : recommendation?.weight > 0 ? `${displayWeight(recommendation.weight,state.profile.units)} ${unit}` : null;
   const totalSets = summary.total;
   const completionReady = summary.completed === totalSets;
   const activeSetIndex = superset
@@ -7145,25 +7162,32 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
     if (workoutActionLockRef.current || !commitWorkoutDrafts()) return false;
     const workout=removalStateRef.current.activeWorkout;
     const request={sessionId:workout.id,currentId:id,nextId:workout.exercises[workout.exerciseIndex+1]?.id};
-    let changed=false;
-    try {changed=queueAction.commit(current=>moveCurrentToUpNext(current,request)).changed;setQueueError('');}
-    catch(error){setQueueError(error.message);return false;}
-    if(changed)setExerciseNavigationAnnouncement('Exercise moved to Up Next.');
-    return changed;
+    try {
+      const result = queueAction.commit(current=>moveCurrentToUpNext(current,request));
+      setQueueError('');
+      if (!result.changed) return false;
+      revealExercise(result.state.activeWorkout,'Exercise moved to Up Next.');
+      return true;
+    } catch (error) {setQueueError(error.message);return false;}
   };
   const removeActiveExercise = id => {
     if (workoutActionLockRef.current || !commitWorkoutDrafts()) return false;
     const sessionId=removalStateRef.current.activeWorkout?.id;
-    let record;
-    try {queueAction.commit(current=>{
-      if(current.activeWorkout?.id!==sessionId)return current;
-      const result=removeCurrentExercise(current,id);record=result.undo;return result.state;
-    });setQueueError('');}catch(error){setQueueError(error.message);return false;}
-    if(record)upNextUndo.show({message:`${exerciseName(record.exercise)} removed`,
+    let record, next;
+    try {
+      const result = queueAction.commit(current=>{
+        if(current.activeWorkout?.id!==sessionId)return current;
+        const removal=removeCurrentExercise(current,id);record=removal.undo;return removal.state;
+      });
+      next = result.state;
+      setQueueError('');
+    } catch (error) {setQueueError(error.message);return false;}
+    if (!record) return false;
+    upNextUndo.show({message:`${exerciseName(record.exercise)} removed`,
       valid:()=>canUndoCurrentExerciseRemoval(removalStateRef.current,record),
       undo:()=>{try{queueAction.commit(current=>undoCurrentExerciseRemoval(current,record));}catch(error){setQueueError(error.message);}}});
-    if(record)setExerciseNavigationAnnouncement('Exercise removed from this workout.');
-    return Boolean(record);
+    revealExercise(next.activeWorkout,'Exercise removed from this workout.');
+    return true;
   };
   const reorderFutureExercise=request=>{
     if(!request||workoutActionLockRef.current||!commitWorkoutDrafts())return false;
@@ -7239,10 +7263,11 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
   const currentWarmupStepId = warmupStatus.steps.find(step => !step.item.completed)?.key;
   const warmupStepClass = (key, completed) =>
     `warmup-check-row${completed ? " completed" : key === currentWarmupStepId ? " current" : ""}${completed && warmupPulse?.key === key ? " just-checked" : ""}`;
+  const warmupLabel = active.useRookWarmup ? 'ROOK warm-up' : 'Warm-up';
   const warmupSummary = warmupStatus.outcome === 'complete' ? 'Warm-up complete'
     : warmupStatus.outcome === 'skipped' ? 'Warm-up skipped'
-    : warmupStatus.done && !warmupOpen ? `Warm-up · ${warmupStatus.done}/${warmupStatus.total} done`
-    : `Warm-up${warmup?.estimatedMinutes != null ? ` · About ${warmup.estimatedMinutes} min` : ''}`;
+    : warmupStatus.done && !warmupOpen ? `${warmupLabel} · ${warmupStatus.done}/${warmupStatus.total} done`
+    : `${warmupLabel}${warmup?.estimatedMinutes != null ? ` · About ${warmup.estimatedMinutes} min` : ''}`;
   const warmupSubtitle = warmupOpen ? null
     : warmupStatus.outcome === 'partial' ? 'Remaining steps skipped'
     : warmupStatus.outcome === 'pending' && warmupExerciseName ? `For ${warmupExerciseName}` : null;
@@ -7250,7 +7275,8 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
   // instructions and the existing safety message remain in the checklist.
   const optionalWarmupGuidance = item => !item.custom &&
     (!item.provenance || item.provenance === 'generated-materialized') &&
-    active.warmup?.generatorVersion === 3 && !active.warmup.source && (!active.warmupPlan || active.warmupPlan.mode === 'auto');
+    active.warmup?.generatorVersion === 3 && !active.warmup.source &&
+    (active.useRookWarmup || !active.warmupPlan || active.warmupPlan.mode === 'auto');
   const warmupTips = (warmup?.general || []).filter(item => item.guidance && optionalWarmupGuidance(item));
   return (
     <main
@@ -7618,7 +7644,9 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
             <p className="progression-action">
               {repIncrease && (progressionTargets.length > 0 || recommendationApplied)
                 ? `Set ${repIncrease.setIndex + 1} · ${recommendationApplied ? repIncrease.to : `${repIncrease.from} → ${repIncrease.to}`} reps`
-                : recommendationApplied ? `${displayWeight(recommendation.weight,state.profile.units)} ${unit} is set for the selected working sets.` : progressionCopy.action}
+                : recommendationApplied
+                  ? `${recommendationValue} is set for the selected working sets.`
+                  : progressionCopy.action}
             </p>
             <ProgressionExplanation key={`${active.id}:${exercise.id}:${recommendation.title}`} presentation={progressionCopy}/>
           </div>
@@ -7626,8 +7654,9 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
             <div className="progression-apply-action">
             <Button
               className="compact"
-              aria-label={repIncrease ? `Use ${repIncrease.to} reps for set ${repIncrease.setIndex + 1}` : `Use ${displayWeight(recommendation.weight,state.profile.units)} ${unit} for ${progressionTargets.length} remaining ${progressionTargets.length===1?'set':'sets'}`}
-              data-workout-replaces={JSON.stringify({sets:progressionTargets.map(set=>set.id),fields:repIncrease?['reps']:['weight']})}
+              aria-label={repIncrease ? `Use ${repIncrease.to} reps for set ${repIncrease.setIndex + 1}`
+                : `Use ${recommendationValue} for ${progressionTargets.length} remaining ${progressionTargets.length===1?'set':'sets'}`}
+              data-workout-replaces={JSON.stringify({sets:progressionTargets.map(set=>set.id),fields:[deloadSuggestion?.field || (repIncrease?'reps':'weight')]})}
               onClick={event => {
                 const scope=workoutDraftScope(event.currentTarget);
                 try {
@@ -20282,6 +20311,7 @@ export function ActiveWorkoutOptions({ close, onRestart, onCancelWorkout, hasPen
   const [settings,setSettings]=useState(null);
   const [confirming,setConfirming]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const submitting=useRef(false),cancelRef=useRef(null),restartRef=useRef(null),changedView=useRef(false),sessionId=useRef(workout?.id);
+  const warmupAction = useDurableAction(state, update);
   useLayoutEffect(()=>{if(draftGuard)draftGuard.current=true;return()=>{if(draftGuard)draftGuard.current=false;};},[draftGuard]);
   useLayoutEffect(()=>{
     if(changedView.current)focusNavigationTarget(confirming?cancelRef.current:restartRef.current);
@@ -20302,6 +20332,17 @@ export function ActiveWorkoutOptions({ close, onRestart, onCancelWorkout, hasPen
     if(hasMeaningfulSessionWork(workout) || hasPendingDrafts?.())showConfirmation('cancel');
     else confirm('cancel');
   };
+  const switchWarmup = () => {
+    if (submitting.current) return;
+    submitting.current = true;
+    try {
+      warmupAction.commit(current => setWorkoutWarmupSource(current, sessionId.current, !workout.useRookWarmup));
+      close();
+    } catch (failure) {
+      submitting.current = false;
+      setError(failure.message);
+    }
+  };
   if(settings)return <ProgressionGuidanceSettings state={state} update={update} owner={settings} Sheet={WorkoutOptionsSheet} close={close}/>;
   return <WorkoutOptionsSheet className={`active-workout-options-sheet${confirming?' confirming-restart':''}`}
     titleId="active-workout-options-title" describedBy={confirming ? confirming==='cancel'?'cancel-workout-detail':'restart-workout-detail' : undefined} close={()=>{if(!submitting.current)close();}}>
@@ -20321,7 +20362,16 @@ export function ActiveWorkoutOptions({ close, onRestart, onCancelWorkout, hasPen
         <button ref={cancelRef} type="button" className="button secondary" disabled={busy} onClick={()=>showConfirmation(false)}>Cancel</button>
         <button type="button" className="button danger workout-restart-danger" disabled={busy} onClick={()=>confirm()}>Restart workout</button>
       </div>
-    </>:<>{state&&update&&<button type="button" className="progression-settings-entry rook-menu-navigation" onClick={()=>setSettings({profileId:state.profile.id,sessionId:workout?.id})}><span>Progression settings</span><NavigationChevron/></button>}<button ref={restartRef} type="button" className="workout-restart-option danger-text" disabled={!onRestart} onClick={()=>showConfirmation('restart')}>
+    </>:<>
+      {state && update && workout?.warmupPlan?.mode === 'custom' && (
+        <button type="button" className="list-row warmup-source-action" onClick={switchWarmup}>
+          <span>
+            <strong>{workout.useRookWarmup ? 'Use plan warm-up' : 'Use ROOK warm-up'}</strong>
+            <small>This workout only</small>
+          </span>
+        </button>
+      )}
+      {state&&update&&<button type="button" className="progression-settings-entry rook-menu-navigation" onClick={()=>setSettings({profileId:state.profile.id,sessionId:workout?.id})}><span>Progression settings</span><NavigationChevron/></button>}<button ref={restartRef} type="button" className="workout-restart-option danger-text" disabled={!onRestart} onClick={()=>showConfirmation('restart')}>
       <span aria-hidden="true">↻</span><span>Restart workout</span>
     </button><button type="button" aria-label="Cancel workout" className="workout-restart-option workout-cancel-option danger-text" disabled={!onCancelWorkout} onClick={requestCancel}>
       <span aria-hidden="true">×</span><span>Cancel workout</span>
@@ -20570,7 +20620,7 @@ function ActiveExerciseOptions({ exercise, state, update, close, setDetail, onMo
   };
   const moveable=Boolean(onMoveCurrent)&&isCurrent&&canMoveCurrentToUpNext(active,current.id);
   const removable=Boolean(onRemoveCurrent)&&isCurrent&&canRemoveCurrentExercise(active,current.id);
-  const loggedWork=isCurrent&&hasLoggedExerciseProgress(active,current.id);
+  const loggedWork=isCurrent&&hasLoggedWorkingSets(current);
   const apply=action=>{if(acting.current)return;acting.current=true;try{
     if(action()===false)throw Error('Could not save the change. Nothing was changed. Try again.');
     close();
@@ -20602,7 +20652,7 @@ function ActiveExerciseOptions({ exercise, state, update, close, setDetail, onMo
       )}
       {(moveable||loggedWork&&onMoveCurrent)&&<button type="button" className="list-row" disabled={!moveable} onClick={()=>apply(()=>onMoveCurrent?.(current.id))}>Move to Up Next</button>}
       {(removable||loggedWork&&onRemoveCurrent)&&<button type="button" className="list-row danger-text" disabled={!removable} onClick={()=>apply(()=>onRemoveCurrent?.(current.id))}>Remove from this workout</button>}
-      {loggedWork&&(onMoveCurrent||onRemoveCurrent)&&<p>Move and remove are locked after work has been logged.</p>}
+      {loggedWork&&(onMoveCurrent||onRemoveCurrent)&&<p>Move and remove are locked after working sets have been logged.</p>}
       <button type="button" className="list-row active-exercise-note-action"
         aria-label={personalNote ? "Exercise notes" : "Add note"}
         aria-describedby={personalNote ? notePreviewId : undefined}

@@ -9047,7 +9047,7 @@ export function warmupForWorkout(workout, profile, program = null) {
     program?.includeRecommendedWarmups ??
     profile?.recommendedWarmupsEnabled !== false;
   const includeRampUpSets = profile?.rampUpSetsEnabled !== false;
-  if (warmupPlan?.mode === "custom")
+  if (warmupPlan?.mode === "custom" && !workout.useRookWarmup)
     return customWarmupForWorkout(workout, {
       ...warmupPlan,
       items: includeRecommendedWarmups ? warmupPlan.items : [],
@@ -9186,6 +9186,7 @@ export function refreshWorkoutWarmup(workout, profile, program = null) {
   const next = warmupForWorkout(workout, profile, program);
   if (next) {
     const previousStages = previous?.stages || [];
+    const previousFirstStage = previousStages.find(stage => stage.exerciseIndex === 0);
     const previousRampSets = new Map(
       // Stages are canonical after JSON reload; legacy top-level copies may lag.
       [...(previous?.rampUpSets || []), ...previousStages.flatMap(stage => stage.rampUpSets || [])].flatMap((entry) =>
@@ -9215,17 +9216,48 @@ export function refreshWorkoutWarmup(workout, profile, program = null) {
           if (previousRampSets.has(key) || previousRampSets.has(legacyKey))
             set.completed = previousRampSets.get(key) ?? previousRampSets.get(legacyKey);
         }
-      for (const item of [
-        ...(stage.general || []),
-        ...(stage.movementPreparation || []),
-      ])
+      const preparation = [...(stage.general || []), ...(stage.movementPreparation || [])];
+      for (const item of preparation)
         if (previousItems.has(item.id))
           item.completed = previousItems.get(item.id);
+      // The first exercise can change after the session-wide warm-up is done.
+      // Keep that exit if the new first stage has no new preparation or ramps.
+      if (!priorStage && stage.exerciseIndex === 0 && previousFirstStage?.completed &&
+          !stage.rampUpSets?.length && preparation.length && preparation.every(item => item.completed))
+        stage.completed = true;
     }
   }
   workout.warmup = next;
   return workout;
 }
+
+function workoutWarmupProfile(state, workout) {
+  return workout.temporaryPlanAdjustment || workout.adjustment?.temporaryEquipment?.length || workout.recoveredMove
+    ? effectiveGymContext(state, workout).profile
+    : state.profile;
+}
+
+export function setWorkoutWarmupSource(state, sessionId, useRookWarmup, now = Date.now()) {
+  const active = state.activeWorkout;
+  if (!active || active.id !== sessionId || active.warmupPlan?.mode !== "custom")
+    throw new Error("This workout changed. Reopen Workout options to change its warm-up.");
+  if (Boolean(active.useRookWarmup) === useRookWarmup) return state;
+
+  // Regenerate for the current exercise queue, restoring checks only from
+  // the checklist being switched to.
+  const workout = {
+    ...active,
+    useRookWarmup,
+    warmup: active.alternateWarmup || null,
+    alternateWarmup: active.warmup || null,
+    updatedAt: now,
+  };
+  refreshWorkoutWarmup(workout, workoutWarmupProfile(state, workout), state.program);
+  if (useRookWarmup && !workout.warmup?.stages?.length)
+    throw new Error("ROOK has no warm-up steps for this workout with your current preferences.");
+  return { ...state, activeWorkout: workout };
+}
+
 export function startWorkout(state, template, startedAt = Date.now()) {
   const today = isoDay(startedAt);
   state = expireUnstartedRepeat(state, today);
@@ -9397,16 +9429,15 @@ export function startWorkout(state, template, startedAt = Date.now()) {
     }),
   };
   normalizeAdvancedLoggingState({ activeWorkout: workout, workouts: [] });
-  const gymProfile = workout.temporaryPlanAdjustment || workout.adjustment?.temporaryEquipment?.length || recovered
-    ? effectiveGymContext(state, workout).profile : state.profile;
-  const prepared = refreshWorkoutWarmup(workout, gymProfile, state.program);
+  const prepared = refreshWorkoutWarmup(workout, workoutWarmupProfile(state, workout), state.program);
   prepared.restartSnapshot = sessionStartSnapshot(prepared);
   return prepared;
 }
 export function activeWorkoutCanRestart(workout) {
   const snapshot = restartBaseline(workout);
   if (!snapshot) return false;
-  if (Number(workout.exerciseIndex || 0) !== 0 || workout.rest ||
+  if (Boolean(workout.useRookWarmup) !== Boolean(snapshot.useRookWarmup) ||
+      Number(workout.exerciseIndex || 0) !== 0 || workout.rest ||
       workout.handledSupersetRestRounds?.length || workout.removedUpNextExercises?.length) return true;
   return (
     JSON.stringify(workout.exercises) !== JSON.stringify(snapshot.exercises) ||
@@ -9419,7 +9450,7 @@ export function restartActiveWorkout(state, restartedAt = Date.now()) {
   if (!activeWorkoutCanRestart(active)) return state;
   const snapshot = restartBaseline(active);
   // Restored instances must not coexist with removal tombstones or Undo data.
-  const {removedUpNextExercises,unreviewedIdleSince,exerciseReplacements,loggingSetupChoices, ...session}=active;
+  const {removedUpNextExercises,unreviewedIdleSince,exerciseReplacements,loggingSetupChoices,useRookWarmup,alternateWarmup, ...session}=active;
   return {
     ...state,
     activeWorkout: {
@@ -9435,6 +9466,7 @@ export function restartActiveWorkout(state, restartedAt = Date.now()) {
       restartSnapshot: snapshot,
       exercises: structuredClone(snapshot.exercises),
       warmup: snapshot.warmup ? structuredClone(snapshot.warmup) : null,
+      ...(snapshot.useRookWarmup ? { useRookWarmup: true } : {}),
     },
   };
 }
@@ -9538,7 +9570,7 @@ export function resumeCompletedWorkout(
 }
 // Missing legacy prescription metadata is not fabricated. Known differences
 // start a new evidence context; exercise IDs remain the variation authority.
-function progressionSetupMatches(left, right) {
+export function progressionSetupMatches(left, right) {
   if (left.exerciseId !== right.exerciseId ||
       exerciseMeasure(left) !== exerciseMeasure(right) ||
       exerciseLoadRequirement(left) !== exerciseLoadRequirement(right) ||
@@ -10102,6 +10134,7 @@ export function completeWorkout(state, timing = null) {
   delete completedActiveWorkout.unreviewedIdleSince;
   delete completedActiveWorkout.exerciseReplacements;
   delete completedActiveWorkout.loggingSetupChoices;
+  if (summary.completed > 0) delete completedActiveWorkout.alternateWarmup;
   if (completedActiveWorkout.source === 'freestyle') completedActiveWorkout.exercises = completedActiveWorkout.exercises.filter(exercise => exercise.sets.some(set => set.completed));
   const session = {
     ...completedActiveWorkout,

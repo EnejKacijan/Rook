@@ -669,6 +669,14 @@
 .workout-confirm-actions { display: grid; grid-template-columns: 1fr 1.25fr; gap: 8px; margin-top: 20px; }
 .workout-confirm .button { min-height: 50px; padding: 0 10px; font-size: 11px; }
 .active-workout-options-sheet h2 { margin:0 0 12px; }
+.active-workout-options-sheet .warmup-source-action {
+  min-height: 48px;
+  padding: 10px 0;
+  border-color: var(--rook-border);
+  color: var(--rook-text);
+}
+.active-workout-options-sheet .warmup-source-action > span { color: inherit; white-space: normal; }
+.warmup-source-action small { color: var(--rook-muted); }
 .active-workout-options-sheet .workout-restart-option { display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:8px 0;border:0;background:transparent;color:var(--rook-muted);text-align:left;font-size:15px; }
 .workout-restart-option > span:first-child { font-size:22px; }
 .up-next-options-sheet .list-row { width:100%;min-height:48px; }

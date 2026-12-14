@@ -21,9 +21,13 @@ export function hasMeaningfulExerciseProgress(workout, id) {
 // Prepared/manual/history values are not logged work. Queue operations retain
 // those values by instance ID; removal keeps an exact snapshot for Undo.
 // Logging-mode changes still use the stricter saved-input check above.
+export function hasLoggedWorkingSets(exercise) {
+  return Boolean(exercise?.completedAt || exercise?.sets?.some(logged));
+}
+
 export function hasLoggedExerciseProgress(workout, id) {
   const exercise = workout?.exercises?.find(entry=>entry.id===id);
-  return Boolean(exercise && (exercise.completedAt || (exercise.sets || []).some(logged) ||
+  return Boolean(exercise && (hasLoggedWorkingSets(exercise) ||
     exerciseWarmupStages(workout,id).some(stage=>stage.completed ||
       [...stage.general||[],...stage.movementPreparation||[],...(stage.rampUpSets||[]).flatMap(row=>row.sets||[])].some(logged))));
 }
@@ -41,7 +45,7 @@ export function canRemoveCurrentExercise(workout, id) {
   const index=workout?.exerciseIndex ?? -1;
   const exercise=workout?.exercises?.[index];
   return Boolean(exercise?.id===id && workout.exercises[index+1] && !exercise.supersetId &&
-    !hasLoggedExerciseProgress(workout,id));
+    !hasLoggedWorkingSets(exercise));
 }
 
 export function removeCurrentExercise(state,id) {

@@ -74,11 +74,10 @@ it('removes the untouched current session exercise, selects the next, reloads, a
  expect(restored.activeWorkout.removedUpNextExercises).toBeUndefined();
  expect(undoCurrentExerciseRemoval(restored,result.undo)).toBe(restored);
 });
-it.each(['completed','side','segment','warmup','superset','last'])('protects current %s from session removal',kind=>{
+it.each(['completed','side','segment','superset','last'])('protects current %s from session removal',kind=>{
  const s=make(),active=s.activeWorkout,current=active.exercises[0];
  if(kind==='side')current.sets[0].sides={left:{reps:7,completed:true}};
  else if(kind==='segment')current.sets[0].segments=[{reps:4,completed:true}];
- else if(kind==='warmup')active.warmup={stages:[{exerciseInstanceId:current.id,completed:true}]};
  else if(kind==='superset')current.supersetId='pair';
  else if(kind==='last')active.exercises=[current];
  else current.sets[0][kind]=true;

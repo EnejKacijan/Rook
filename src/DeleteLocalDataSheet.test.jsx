@@ -85,11 +85,13 @@ it('native one-finger touch uses the same direct transform and safe dismissal',(
   touch('touchstart',100);advance(300);touch('touchmove',260);frame();expect(panel().style.transform).toBe('translate3d(0, 160px, 0)');
   touch('touchend',260);advance(220);expect(panel()).toBeNull();untouched(original);
 });
-it('a downward touch drag starting on Delete suppresses the trailing click instead of deleting',() => {
+it('a swipe starting on Delete keeps a fitting sheet still and suppresses the trailing click',() => {
   mount();const original=structuredClone(state),target=button('DELETE LOCAL DATA');
   const touch=(type,y)=>{const e=new Event(type,{bubbles:true,cancelable:true});Object.assign(e,{touches:type==='touchend'?[]:[{clientX:180,clientY:y}]});act(()=>target.dispatchEvent(e));};
-  touch('touchstart',100);advance(300);touch('touchmove',260);frame();touch('touchend',260);click(target);advance(220);
-  expect(panel()).toBeNull();untouched(original);
+  touch('touchstart',100);advance(300);touch('touchmove',260);frame();
+  expect(panel().style.transform).toBe('');
+  touch('touchend',260);click(target);advance(220);
+  expect(panel()).not.toBeNull();expect(closed).not.toHaveBeenCalled();untouched(original);
 });
 it('Back up first opens only backup; explicit Create backup receives the unchanged state',async () => {
   mount();const original=structuredClone(state);click(button('BACK UP FIRST'));

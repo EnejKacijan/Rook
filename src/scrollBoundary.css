@@ -1,3 +1,7 @@
 /* Only genuinely overflowing optional inner lists opt in. A fitting list
    keeps passing vertical gestures to the page; horizontal behavior is intact. */
 :root [data-rook-overflow-scroll] { overscroll-behavior-y: none; }
+
+/* A fitting modal body has no scroll container to rubber-band or to pan when
+   a control takes focus. Overflowing panels retain their authored scroll owner. */
+:root .modal-layer [data-rook-sheet-scroll]:not([data-rook-overflow-scroll]) { overflow: clip; }
