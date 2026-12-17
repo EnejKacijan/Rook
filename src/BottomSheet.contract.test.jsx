@@ -25,6 +25,26 @@ function renderDetail(detail){act(()=>root.render(<ModalLayer backgroundRef={{cu
 it.each(['logout-confirm','change-plan','logging','appearance','backup-rook','restore-backup','saved-workouts','training-priorities','training-restrictions','profile-details','custom-exercises','gym-profiles','import-plan','import-workout-history','export-workout-history'])('%s has exactly one real canonical handle',detail=>{
   renderDetail(detail);expect(host.querySelectorAll('.modal-drag-handle')).toHaveLength(1);
   expect(host.querySelectorAll('[aria-label="Drag down or tap to close"]')).toHaveLength(1);
+  const panel = host.querySelector('.modal-layer').firstElementChild;
+  const handle = panel.querySelector('.modal-drag-handle');
+  Object.defineProperty(panel, 'offsetHeight', {value:600});
+  const touch = (type, y) => act(() => {
+    const event = new Event(type, {bubbles:true, cancelable:true});
+    Object.assign(event, {touches:type === 'touchend' ? [] : [{clientX:160, clientY:y}]});
+    handle.dispatchEvent(event);
+  });
+  touch('touchstart', 100);
+  for (let d = 10; d <= 150; d += 10) {
+    advance(60);
+    touch('touchmove', 100 + d);
+    act(() => vi.advanceTimersToNextFrame());
+    expect(panel.style.transform).toBe(`translate3d(0, ${d}px, 0)`);
+  }
+  touch('touchend', 250);
+  expect(panel.style.transition).toContain('cubic-bezier');
+  advance(220);
+  expect(close).toHaveBeenCalledOnce();
+  expect(update).not.toHaveBeenCalled();
 });
 it.each(['options','exerciseNote','replace','superset','locked-superset','empty-superset','workoutOptions','upNextOptions'])('%s uses the shared live transform, cancel and dismissal without mutating the workout',kind=>{
   const e=state.activeWorkout.exercises[0];

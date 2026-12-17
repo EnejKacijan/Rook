@@ -6,7 +6,7 @@ const directMotions = new WeakMap();
 // Both handles share presentation; their existing owners keep gesture arbitration
 // and thresholds. No geometry reads or React updates occur in the tracking frame.
 export function createSheetDragMotion(getPanel, getLayer, {fadeDistance = 1} = {}) {
-  let panel, layer, scrim, height=1, frame=null, timer=null, pending=null, previousWillChange='';
+  let panel, layer, scrim, height=1, frame=null, timer=null, pending=null, previousWillChange='', origin=0;
   const cancelFrame=()=>{if(frame!==null)cancelAnimationFrame(frame);frame=null;};
   const paint=distance=>{
     if(!panel)return;
@@ -34,6 +34,11 @@ export function createSheetDragMotion(getPanel, getLayer, {fadeDistance = 1} = {
       if(panel&&panel!==target)clearScrim();
       // Measure once at the gesture boundary, never on each move.
       height=target.getBoundingClientRect().height||1;
+      // Grab the visible pose if the user catches an entering or returning
+      // sheet. Cancelling its animation first would snap it back to the top.
+      const transform=getComputedStyle(target).transform;
+      origin=transform && transform!=='none' && typeof DOMMatrixReadOnly==='function'
+        ? Math.max(0,new DOMMatrixReadOnly(transform).m42) : 0;
       // Resolve the real resting color after stopping entry, once at takeover.
       // Light and dark layers do not all use the same scrim token. Reading an
       // in-flight entry color would also cause a flash at the end of cancellation.
@@ -47,8 +52,10 @@ export function createSheetDragMotion(getPanel, getLayer, {fadeDistance = 1} = {
         if(!scrim){scrim=document.createElement('div');scrim.className='sheet-drag-scrim';scrim.setAttribute('aria-hidden','true');scrim.style.backgroundColor=color;layer.append(scrim);}
         layer.style.backgroundColor='transparent';
       }
+      if(scrim)scrim.style.transition='none';
+      if(origin)paint(origin);
     },
-    track(distance){pending=distance;if(frame===null)frame=requestAnimationFrame(()=>{frame=null;const value=pending;pending=null;if(value!==null)paint(value);});},
+    track(distance){pending=origin+distance;if(frame===null)frame=requestAnimationFrame(()=>{frame=null;const value=pending;pending=null;if(value!==null)paint(value);});},
     prepareClose(){clearTimeout(timer);flush();},
     reset(duration=SHEET_MOTION_DURATION,easing='ease-out'){
       flush();if(!panel)return;
@@ -70,9 +77,9 @@ export function createSheetDragMotion(getPanel, getLayer, {fadeDistance = 1} = {
   return motion;
 }
 
-export function fadeSheetBackdrop(layer,duration) {
+export function fadeSheetBackdrop(layer,duration,easing='ease-out') {
   const scrim=layer?.querySelector(':scope > .sheet-drag-scrim');
-  if(scrim){scrim.style.transition=duration?`opacity ${duration}ms ease-out`:'none';scrim.style.opacity='0';}
+  if(scrim){scrim.style.transition=duration?`opacity ${duration}ms ${easing}`:'none';scrim.style.opacity='0';}
   else if(layer)layer.style.backgroundColor='rgba(27, 26, 25, 0)';
 }
 

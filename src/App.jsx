@@ -1736,10 +1736,27 @@ export function BottomNav({ page, setPage, onActiveTabRetap }) {
     </nav>
   );
 }
+const SHEET_FLICK_SPEED = 0.55;
 function shouldDismissSheet(distance, velocity, height) {
   const threshold = Math.min(140, height * 0.24);
   return distance >= threshold ||
-    (distance >= Math.min(72, threshold * 0.72) && velocity >= 0.55);
+    (distance >= Math.min(72, threshold * 0.72) && velocity >= SHEET_FLICK_SPEED);
+}
+// A single coalesced move (or a pause before lifting) shouldn't decide a flick.
+function sheetVelocity(y) {
+  const samples = [{ y, at: performance.now() }];
+  return {
+    move(y) {
+      const at = performance.now();
+      while (samples.length > 1 && samples[1].at <= at - 90) samples.shift();
+      samples.push({ y, at });
+    },
+    release() {
+      const first = samples[0], last = samples.at(-1), now = performance.now();
+      if (now - last.at > 90) return 0;
+      return (last.y - first.y) / Math.max(1, now - first.at);
+    },
+  };
 }
 export function bindScrollableSheetTouch({
   surface,
@@ -1777,13 +1794,13 @@ export function bindScrollableSheetTouch({
       startY: y,
       startX: event.touches[0].clientX,
       lastY: y,
-      lastAt: performance.now(),
-      velocity: 0,
+      velocity: sheetVelocity(y),
       distance: 0,
       dragging: false,
       fitting: !fromHandle && isFittingSheet(surface),
       swiped: false,
-      canDrag: fromHandle || scrollOwner.scrollTop <= 0,
+      fromHandle,
+      canDrag: fromHandle || scrollOwner.scrollTop <= 1,
       lockedScroll: Boolean(results && scrollOwner === results && results.scrollTop > 0),
       nestedResults: Boolean(results && scrollOwner === results),
     };
@@ -1792,44 +1809,43 @@ export function bindScrollableSheetTouch({
     if (!touch || disabled()) return;
     if (event.touches.length !== 1) { finish(true); return; }
     const y = event.touches[0].clientY;
-    if (surface.dataset.edgeBackActive === 'true' || (surface.dataset.edgeBackSurface === 'true' && !touch.dragging && Math.abs(event.touches[0].clientX - touch.startX) > Math.abs(y - touch.startY) * 1.4 && Math.abs(event.touches[0].clientX - touch.startX) > 10)) { touch = null; return; }
+    if (surface.dataset.edgeBackActive === 'true') { finish(true); return; }
     const dx = Math.abs(event.touches[0].clientX - touch.startX);
     const dy = Math.abs(y - touch.startY);
     // Even an upward swipe on a short sheet must not click the row on release.
     if (touch.fitting && dy >= 7 && dy >= dx) touch.swiped = true;
-    if (!touch.dragging && !event.cancelable) { finish(true); return; }
     if (!touch.dragging && dx > 10 && dx > dy * 1.4) { finish(true); return; }
     if (touch.lockedScroll) return;
-    const now = performance.now();
     const step = y - touch.lastY;
-    const elapsed = Math.max(1, now - touch.lastAt);
+    touch.lastY = y;
+    // Native scrolling can make all remaining moves non-cancelable. Keep
+    // observing until the body reaches the top, then use only NEW travel.
+    // If native scrolling resumes on reversal, give it the sheet back.
+    if (!touch.fromHandle && (!touch.dragging || !event.cancelable) && touch.scrollOwner.scrollTop > 1) {
+      if (touch.dragging) finish(true);
+      else touch.canDrag = false;
+      return;
+    }
     if (!touch.dragging) {
       if (!touch.canDrag) {
-        if (touch.scrollOwner.scrollTop <= 0 && step > 0) {
+        if (step > 0) {
           touch.canDrag = true;
           touch.startY = y;
+          touch.startX = event.touches[0].clientX;
+          touch.velocity = sheetVelocity(y);
         }
-        touch.lastY = y;
-        touch.lastAt = now;
         return;
       }
       const initialDistance = y - touch.startY;
       if (touch.nestedResults && initialDistance <= -7) touch.lockedScroll = true;
-      if (initialDistance <= 0) {
-        touch.lastY = y;
-        touch.lastAt = now;
-        return;
-      }
-      if (initialDistance < 7) return;
+      if (initialDistance < 7 || initialDistance < dx) return;
       touch.dragging = true;
       surface.classList.add("is-dragging");
       onDragStart?.();
     }
-    event.preventDefault();
+    if (event.cancelable) event.preventDefault();
     touch.distance = Math.max(0, y - touch.startY);
-    touch.velocity = step / elapsed;
-    touch.lastY = y;
-    touch.lastAt = now;
+    touch.velocity.move(y);
     setPosition(touch.distance);
   };
   const finish = (cancelled = false) => {
@@ -1839,10 +1855,11 @@ export function bindScrollableSheetTouch({
     if (gesture.dragging || gesture.swiped) suppressClickUntil = performance.now() + 350;
     if (!gesture.dragging) return;
     surface.classList.remove("is-dragging");
+    const velocity = gesture.velocity.release();
     const dismiss = !cancelled && shouldDismissSheet(
-      gesture.distance, gesture.velocity, surface.offsetHeight,
+      gesture.distance, velocity, surface.offsetHeight,
     );
-    if (dismiss) onDismiss();
+    if (dismiss) onDismiss(velocity);
     else onReset();
   };
   const suppressClick = (event) => {
@@ -1907,10 +1924,10 @@ function ModalDragHandle({ layerRef, close, closing }) {
   const applyDistance = (distance) => {
     motion.current.track(distance);
   };
-  const settle = (dismiss) => {
+  const settle = (dismiss, velocity) => {
     const target = panel();
     if (!target || closing.current) return;
-    if (dismiss && closeLatest.current() !== false) return;
+    if (dismiss && closeLatest.current({ sheetVelocity: velocity }) !== false) return;
     const duration = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : SHEET_MOTION_DURATION;
     motion.current.reset(duration);
   };
@@ -1925,8 +1942,7 @@ function ModalDragHandle({ layerRef, close, closing }) {
     event.currentTarget.setPointerCapture?.(event.pointerId);
     drag.current = {
       startY: event.clientY,
-      lastY: event.clientY,
-      lastAt: performance.now(),
+      velocity: sheetVelocity(event.clientY),
     };
     stopEntranceAnimation();
     const target = panel();
@@ -1938,21 +1954,16 @@ function ModalDragHandle({ layerRef, close, closing }) {
     if (Math.abs(event.clientY - drag.current.startY) > 6) {
       suppressActivation.current = true;
     }
-    const now = performance.now();
-    drag.current.velocity =
-      (event.clientY - drag.current.lastY) /
-      Math.max(1, now - drag.current.lastAt);
-    drag.current.lastY = event.clientY;
-    drag.current.lastAt = now;
+    drag.current.velocity.move(event.clientY);
     applyDistance(Math.max(0, event.clientY - drag.current.startY));
   };
   const end = (event) => {
     if (!drag.current) return;
     event.stopPropagation();
     const distance = Math.max(0, event.clientY - drag.current.startY);
-    const velocity = drag.current.velocity || 0;
+    const velocity = drag.current.velocity.release();
     drag.current = null;
-    settle(shouldDismissSheet(distance, velocity, motion.current.height));
+    settle(shouldDismissSheet(distance, velocity, motion.current.height), velocity);
   };
   const cancelPointer = () => {
     if (!drag.current) return;
@@ -1981,7 +1992,7 @@ function ModalDragHandle({ layerRef, close, closing }) {
         stopEntranceAnimation();
         surface.style.transition = "none";
       },
-      onDismiss: () => settle(true),
+      onDismiss: velocity => settle(true, velocity),
       onReset: () => settle(false),
     });
     return () => { release(); drag.current = null; motion.current.dispose(); };
@@ -2195,9 +2206,12 @@ export function ModalLayer({ children, close, backgroundRef, presentation = "she
     const height = freezeSheetMotion(layer, panel);
     layer.style.transition = "";
     const duration = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : SHEET_MOTION_DURATION;
-    panel.style.transition = duration ? `transform ${duration}ms ease-out` : "none";
+    // Ease into the remaining travel after a slow pull instead of launching
+    // at the maximum speed of the usual tap-to-close transition.
+    const easing = options?.sheetVelocity < SHEET_FLICK_SPEED ? "cubic-bezier(.28,.04,.55,1)" : "ease-out";
+    panel.style.transition = duration ? `transform ${duration}ms ${easing}` : "none";
     panel.style.transform = `translateY(${height + 24}px)`;
-    fadeSheetBackdrop(layer,duration);
+    fadeSheetBackdrop(layer,duration,easing);
     closeTimer.current = setTimeout(close, duration);
     return true;
   };
