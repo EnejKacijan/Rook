@@ -1768,7 +1768,10 @@ export function bindScrollableSheetTouch({
     if (surface.classList.contains('is-search-browsing') && surface.hasAttribute('data-sheet-keyboard-open') &&
       !event.target.closest?.('.modal-drag-handle,.sheet-grab-zone')) { touch = null; return; }
     const fromHandle = Boolean(event.target.closest?.('.modal-drag-handle'));
-    const scrollOwner = fromHandle ? surface : results ? (results.contains(event.target) ? results : surface) : scroller;
+    const overflowOwner = event.target.closest?.('[data-rook-overflow-scroll]');
+    const scrollOwner = fromHandle ? surface
+      : overflowOwner && surface.contains(overflowOwner) ? overflowOwner
+      : results ? (results.contains(event.target) ? results : surface) : scroller;
     touch = {
       scrollOwner,
       startY: y,
@@ -1778,7 +1781,7 @@ export function bindScrollableSheetTouch({
       velocity: 0,
       distance: 0,
       dragging: false,
-      fixed: !fromHandle && !surface.classList.contains('drag-anywhere') && isFittingSheet(surface),
+      fitting: !fromHandle && isFittingSheet(surface),
       swiped: false,
       canDrag: fromHandle || scrollOwner.scrollTop <= 0,
       lockedScroll: Boolean(results && scrollOwner === results && results.scrollTop > 0),
@@ -1790,15 +1793,12 @@ export function bindScrollableSheetTouch({
     if (event.touches.length !== 1) { finish(true); return; }
     const y = event.touches[0].clientY;
     if (surface.dataset.edgeBackActive === 'true' || (surface.dataset.edgeBackSurface === 'true' && !touch.dragging && Math.abs(event.touches[0].clientX - touch.startX) > Math.abs(y - touch.startY) * 1.4 && Math.abs(event.touches[0].clientX - touch.startX) > 10)) { touch = null; return; }
-    const dx = event.touches[0].clientX - touch.startX;
-    if (touch.fixed) {
-      // Suppress a swipe's trailing activation even when the sheet stays put.
-      const dy = Math.abs(y - touch.startY);
-      if (dy >= 7 && dy >= Math.abs(dx)) touch.swiped = true;
-      return;
-    }
-    if (!touch.dragging && !event.cancelable) { touch = null; return; }
-    if (!touch.dragging && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(y - touch.startY) * 1.4) { touch = null; return; }
+    const dx = Math.abs(event.touches[0].clientX - touch.startX);
+    const dy = Math.abs(y - touch.startY);
+    // Even an upward swipe on a short sheet must not click the row on release.
+    if (touch.fitting && dy >= 7 && dy >= dx) touch.swiped = true;
+    if (!touch.dragging && !event.cancelable) { finish(true); return; }
+    if (!touch.dragging && dx > 10 && dx > dy * 1.4) { finish(true); return; }
     if (touch.lockedScroll) return;
     const now = performance.now();
     const step = y - touch.lastY;

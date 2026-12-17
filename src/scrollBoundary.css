@@ -5,3 +5,9 @@
 /* A fitting modal body has no scroll container to rubber-band or to pan when
    a control takes focus. Overflowing panels retain their authored scroll owner. */
 :root .modal-layer [data-rook-sheet-scroll]:not([data-rook-overflow-scroll]) { overflow: clip; }
+
+/* A vertical touch on a compact sheet belongs to the panel gesture. Long
+   sheets keep native scrolling, and compact sheets still allow pinch zoom. */
+.modal-layer[data-sheet-entry] > [data-rook-sheet-scroll]:not(
+  [data-rook-overflow-scroll], :has([data-rook-sheet-scroll][data-rook-overflow-scroll])
+) { touch-action: pan-x pinch-zoom; }

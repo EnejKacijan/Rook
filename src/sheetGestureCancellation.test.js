@@ -33,3 +33,19 @@ it('normal scrolling and horizontal intent do not capture sheet dismissal', () =
   surface.scrollTop = 40; touch('touchstart', 100); const move = touch('touchmove', 60); touch('touchend', 60);
   expect(move.defaultPrevented).toBe(false); expect(surface.style.transform).toBe(''); expect(dismiss).not.toHaveBeenCalled();
 });
+it('a nested scroll body consumes the pull until it reaches its top edge', () => {
+  const body = document.createElement('div');
+  body.setAttribute('data-rook-overflow-scroll', '');
+  surface.append(body);
+  body.append(button);
+  body.scrollTop = 55;
+  touch('touchstart', 100, 1, button);
+  expect(touch('touchmove', 140, 1, button).defaultPrevented).toBe(false);
+  expect(surface.style.transform).toBe('');
+  body.scrollTop = 0;
+  touch('touchmove', 160, 1, button);
+  expect(touch('touchmove', 200, 1, button).defaultPrevented).toBe(true);
+  expect(surface.style.transform).toBe('translateY(40px)');
+  touch('touchcancel', 200, 1, button);
+  expect(dismiss).not.toHaveBeenCalled();
+});

@@ -47,7 +47,7 @@ it('header changes inside a child component transfer the sole gesture owner to t
   expect(host.querySelectorAll('.modal-drag-handle')).toHaveLength(1);expect(old.isConnected).toBe(false);
   expect(host.querySelector('.modal-drag-handle').parentElement.matches('.sheet-header-chrome')).toBe(true);
 });
-it('keeps a fitting sheet still on a body drag and retains handle dismissal', () => {
+it('allows a fitting sheet to follow a downward pull from its body, reset, and dismiss', () => {
   const touch = (target, type, y) => act(() => {
     const event = new Event(type, { bubbles: true, cancelable: true });
     Object.defineProperty(event, 'touches', { value: type === 'touchend' ? [] : [{ clientX: 190, clientY: y }] });
@@ -63,26 +63,30 @@ it('keeps a fitting sheet still on a body drag and retains handle dismissal', ()
   ));
   advance(300);
   const panel = host.querySelector('.replace-sheet'), body = panel.querySelector('.sheet-scroll');
-  const handle = panel.querySelector('.modal-drag-handle');
   Object.defineProperty(panel, 'offsetHeight', { value: 500 });
   expect(panel.hasAttribute('data-rook-sheet-scroll')).toBe(true);
   expect(body.hasAttribute('data-rook-sheet-scroll')).toBe(true);
-  for (const direction of [-1, 1]) {
+  const pull = distance => {
     touch(body, 'touchstart', 210);
-    touch(body, 'touchmove', 210 + direction * 24);
-    act(() => vi.advanceTimersToNextFrame());
-    expect(panel.style.transform).toBe('');
-    touch(body, 'touchend');
-  }
-  const pull = target => {
-    touch(target, 'touchstart', 150);
     advance(250);
-    touch(target, 'touchmove', 310);
+    touch(body, 'touchmove', 210 + distance);
     act(() => vi.advanceTimersToNextFrame());
   };
-  pull(handle);
+  pull(-24);
+  expect(panel.style.transform).toBe('');
+  touch(body, 'touchend');
+  pull(24);
+  expect(panel.style.transform).toBe('translate3d(0, 24px, 0)');
+  touch(body, 'touchmove', 248);
+  act(() => vi.advanceTimersToNextFrame());
+  expect(panel.style.transform).toBe('translate3d(0, 38px, 0)');
+  touch(body, 'touchend');
+  advance(220);
+  expect(panel.style.transform).toBe('');
+  expect(close).not.toHaveBeenCalled();
+  pull(160);
   expect(panel.style.transform).toBe('translate3d(0, 160px, 0)');
-  touch(handle, 'touchend');
+  touch(body, 'touchend');
   advance(220);
   expect(close).toHaveBeenCalledOnce();
 });
