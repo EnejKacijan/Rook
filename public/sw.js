@@ -1,12 +1,18 @@
 const CACHE = 'rook-v14';
 const APP_SHELL = ['/manifest.webmanifest', '/icon.svg'];
 
+// Entry assets referenced by index.html. iOS launch images are read by the
+// system only when the app is added to the Home Screen, so they are never
+// part of the offline shell or fetched again on every navigation.
+const shellAssets = html => [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(match => match[1])
+  .filter(path => path.startsWith('/') && !path.startsWith('/startup/'));
+
 async function precacheCurrentBuild() {
   const cache = await caches.open(CACHE);
   const response = await fetch('/index.html', { cache: 'no-store' });
   if (!response.ok) throw new Error('App shell unavailable');
   const html = await response.clone().text();
-  const assets = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(match => match[1]).filter(path => path.startsWith('/'));
+  const assets = shellAssets(html);
   await cache.addAll([...new Set([...APP_SHELL, ...assets])]);
   // Publish the new shell only after its entry assets are cached. A partial
   // update must leave the previous offline shell usable.
@@ -47,7 +53,7 @@ self.addEventListener('fetch', event => {
             event.waitUntil((async () => {
               const cache = await caches.open(CACHE);
               const html = await cacheResponse.clone().text();
-              const assets = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(match => match[1]).filter(path => path.startsWith('/'));
+              const assets = shellAssets(html);
               if (assets.length) await cache.addAll([...new Set(assets)]);
               await cache.put('/index.html', cacheResponse);
             })().catch(() => {}));
