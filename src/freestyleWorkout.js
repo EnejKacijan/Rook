@@ -1,8 +1,8 @@
-import { exerciseCatalog, exerciseLoadRequirement, exerciseMeasure, isoDay, uid, workoutSetSummary, previousExerciseForWorkout } from './domain.js';
+import { exerciseCatalog, exerciseLoadRequirement, exerciseMeasure, isoDay, uid, workoutSetSummary, previousExerciseForWorkout, gymHistory } from './domain.js';
 import {loggingModeOf,setTypeOf,unilateralSetReps} from './advancedLogging.js';
 import { planEditorExerciseAllowed, exerciseLibraryItems } from './exerciseEligibility.js';
 import { customExerciseSnapshot } from './customExercises.js';
-import { effectiveGymContext } from './gymProfiles.js';
+import { effectiveGymContext, workoutGymSnapshot } from './gymProfiles.js';
 import { compileProfileTrainingSafety, trainingSafetyBlocks } from './trainingSafety.js';
 import { combinedAdjustment } from './combinedWorkoutLifecycle.js';
 import {progressionHistoryForPhase,isDeloadWorkout} from './progressionHistory.js';
@@ -28,7 +28,7 @@ export function startFreestyleWorkout(state, now = Date.now()) {
   if (trainingSafetyBlocks(safety.status)) throw new Error(safety.message || 'Review your training restrictions first.');
   const date = isoDay(new Date(now));
   return { ...state, selectedDate: date, activeWorkout: {
-    id: uid('active'), source: 'freestyle', name: 'Freestyle workout', workoutName: 'Freestyle workout',
+    ...workoutGymSnapshot(state, {}), id: uid('active'), source: 'freestyle', name: 'Freestyle workout', workoutName: 'Freestyle workout',
     canonicalPlanDate: date, workoutDateKey: date, templateId: null, programDayId: null,
     sourcePlanSlotId: null, startedAt: now, updatedAt: now,
     lastMeaningfulWorkoutActivityAt:null,excludedIdleMs:0,
@@ -123,10 +123,10 @@ export function removeFreestyleExercise(state, id) {
 
 // Copy one ordinary working set, including explicit per-side values when the
 // logging modes match. Advanced sets remain inspectable, never flattened.
-export function freestylePreviousSets(state, exercise) {
+export function freestylePreviousSets(state, exercise, gymId) {
   const slot = plannedExerciseSlot(state.program, exercise, state.activeWorkout);
   const history = progressionHistoryForPhase(state.workouts, isDeloadWorkout(state.activeWorkout) || exercise.blockPrescription?.phase === 'deload');
-  const prior = previousExerciseForWorkout(history, exercise, slot);
+  const prior = previousExerciseForWorkout(gymHistory(state, history, exercise, gymId), exercise, slot);
   if (!prior || loggingModeOf(prior) !== loggingModeOf(exercise) ||
       exerciseMeasure(prior) !== exerciseMeasure(exercise) ||
       exerciseLoadRequirement(prior) !== exerciseLoadRequirement(exercise)) return [];
@@ -209,7 +209,7 @@ export function withPreviousWorkingSetValues(set, values) {
   return target;
 }
 
-export function copyFreestylePrevious(state, exerciseId, setId, ordinal) {
+export function copyFreestylePrevious(state, exerciseId, setId, ordinal, gymId) {
   const active = state.activeWorkout;
   if (!active) return state;
   const exercise = active.exercises.find(e => e.id === exerciseId);
@@ -217,7 +217,7 @@ export function copyFreestylePrevious(state, exerciseId, setId, ordinal) {
   const index=exercise?.sets.findIndex(s=>s.id===setId);
   const expectedOrdinal=exercise?.sets.slice(0,index).filter(s=>setTypeOf(s)==='standard'&&!s.segments?.length).length;
   if(ordinal!==expectedOrdinal)return state;
-  const prior = exercise && previousWorkingSetSource(exercise,freestylePreviousSets(state,exercise),ordinal)?.set;
+  const prior = exercise && previousWorkingSetSource(exercise,freestylePreviousSets(state,exercise,gymId),ordinal)?.set;
   const values = previousWorkingSetValues(exercise, prior);
   if (!previousValuesSetEligible(set) || !Object.keys(values).length) return state;
   const next = structuredClone(state);

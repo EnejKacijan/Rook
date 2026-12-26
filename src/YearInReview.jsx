@@ -5,7 +5,7 @@ import { exerciseArt } from './exerciseArt.js';
 import { NavigationChevron } from './NavigationChevron.jsx';
 import { shareYearCard } from './yearShareCard.js';
 import { displayWeight, weightUnit, isoDay } from './domain.js';
-import { yearInReview, yearReviewPages, yearReviewYears, yearHeadline, monthName } from './yearInReview.js';
+import { yearInReview, yearReviewPages, yearReviewYears, yearHeadline, monthName, yearReviewUnlocked } from './yearInReview.js';
 import { observeVisibleMotion } from './visibleMotion.js';
 import './yearInReview.css';
 
@@ -104,7 +104,7 @@ function Page({ page, stats, units, active, reduced, onStats }) {
   const year = stats.year;
   switch (page.kind) {
     case 'empty': return <div className="year-page-body is-centered">
-      <p className="year-eyebrow year-reveal">YOUR YEAR IN ROOK</p>
+      <p className="year-eyebrow year-reveal">{stats.preview ? 'YOUR YEAR SO FAR' : 'YOUR YEAR IN ROOK'}</p>
       <h2 className="year-display year-reveal">{year}</h2>
       <p className="year-lede year-reveal">No training was logged in {year}. Workouts you log will appear in next year’s review.</p>
     </div>;
@@ -116,7 +116,7 @@ function Page({ page, stats, units, active, reduced, onStats }) {
             : headline.kind === 'blocks' ? `${plural(headline.count, 'training block')} finished.` : 'Here is your year of training.';
       return <div className="year-page-body is-centered">
         {lead && <Art exerciseId={lead.exerciseId} className="is-hero year-parallax" />}
-        <p className="year-eyebrow year-reveal">YOUR YEAR IN ROOK</p>
+        <p className="year-eyebrow year-reveal">{stats.preview ? 'YOUR YEAR SO FAR' : 'YOUR YEAR IN ROOK'}</p>
         <h2 className="year-display year-reveal">{year}</h2>
         <p className="year-lede year-reveal">{line}</p>
         <p className="year-hint year-reveal" aria-hidden="true">Swipe or tap Next</p>
@@ -216,7 +216,7 @@ function Page({ page, stats, units, active, reduced, onStats }) {
     case 'finale': return <div className="year-page-body">
       {active && !reduced && <Celebration />}
       <p className="year-eyebrow year-reveal">{year} IN NUMBERS</p>
-      <h2 className="year-title year-reveal">That was your year.</h2>
+      <h2 className="year-title year-reveal">{stats.preview ? 'Your year so far.' : 'That was your year.'}</h2>
       <dl className="year-grid">
         <div className="year-reveal"><dt>Workouts</dt><dd>{number(stats.workouts)}</dd></div>
         {stats.time.counted > 0 && <div className="year-reveal"><dt>Logged time</dt><dd>{stats.time.totalSeconds >= 36000 ? `${hoursValue(stats.time.totalSeconds)} h` : durationLabel(stats.time.totalSeconds)}</dd></div>}
@@ -290,7 +290,7 @@ function AllStats({ stats, units, onBack }) {
 export function YearInReview({ state, close, initialYear, today = isoDay() }) {
   const years = useMemo(() => yearReviewYears(state, today), [state.workouts, state.optionalSessions, today]);
   const [year, setYear] = useState(initialYear && years.includes(initialYear) ? initialYear : years[0]);
-  const stats = useMemo(() => year ? yearInReview(state, year) : null, [state.workouts, state.optionalSessions, state.completedTrainingBlocks, state.program?.trainingBlock, year]);
+  const stats = useMemo(() => year ? yearInReview(state, year, today) : null, [state.workouts, state.optionalSessions, state.completedTrainingBlocks, state.program?.trainingBlock, year, today]);
   const pages = useMemo(() => stats ? yearReviewPages(stats) : [{ kind: 'empty' }], [stats]);
   const [index, setIndex] = useState(0), [view, setView] = useState('story');
   const reduced = usePrefersReducedMotion();
@@ -383,26 +383,29 @@ export function YearInReview({ state, close, initialYear, today = isoDay() }) {
   </section>;
 }
 
-// Calm entry on Today during January only. Dismissal is a per-device display
-// preference and never changes training data.
+// Hiding a preview doesn't hide January's final review.
+const reviewKey = (state, year, today) => `${state.profile?.id}:${year}${year === yearOfReview(today) ? ':preview' : ''}`;
+const yearOfReview = today => Number(today.slice(0,4));
 const DISMISS_KEY = 'rook.year-review.dismissed.v1';
 export function yearReviewCardYear(state, today = isoDay()) {
-  if (today.slice(5, 7) !== '01' || state.activeWorkout || state.activeOptionalSession) return null;
-  const year = Number(today.slice(0, 4)) - 1;
+  if (state.activeWorkout || state.activeOptionalSession) return null;
+  const year = yearOfReview(today) - Number(today.slice(5,7) === '01');
+  if (!yearReviewUnlocked(year, today)) return null;
   if (!yearReviewYears(state, today).includes(year)) return null;
-  try { if (JSON.parse(localStorage.getItem(DISMISS_KEY) || '[]').includes(`${state.profile?.id}:${year}`)) return null; } catch { /* Storage may be unavailable; show the card. */ }
+  try { if (JSON.parse(localStorage.getItem(DISMISS_KEY) || '[]').includes(reviewKey(state, year, today))) return null; } catch { /* Storage may be unavailable; show the card. */ }
   return year;
 }
 export function YearReviewTodayCard({ state, open, today = isoDay() }) {
   const [hidden, setHidden] = useState(false);
   const year = yearReviewCardYear(state, today);
-  if (!year || hidden) return null;
+  if (!year || hidden === reviewKey(state, year, today)) return null;
+  const preview = year === yearOfReview(today);
   const dismiss = () => {
-    try { const list = JSON.parse(localStorage.getItem(DISMISS_KEY) || '[]'); localStorage.setItem(DISMISS_KEY, JSON.stringify([...new Set([...list, `${state.profile?.id}:${year}`])].slice(-10))); } catch { /* Hide for this visit only. */ }
-    setHidden(true);
+    try { const list = JSON.parse(localStorage.getItem(DISMISS_KEY) || '[]'); localStorage.setItem(DISMISS_KEY, JSON.stringify([...new Set([...list, reviewKey(state, year, today)])].slice(-10))); } catch { /* Hide for this visit only. */ }
+    setHidden(reviewKey(state, year, today));
   };
   return <section className="year-review-card" aria-label={`Your year in Rook ${year}`}>
-    <div><p className="eyebrow">YOUR YEAR IN ROOK</p><strong>{year} is ready</strong><p>A look back at your training year.</p></div>
+    <div><p className="eyebrow">YOUR YEAR IN ROOK</p><strong>{preview ? 'Your year so far' : `${year} is ready`}</strong><p>{preview ? 'Updates with each workout through Dec 31.' : 'A look back at your training year.'}</p></div>
     <div className="year-review-card-actions"><button type="button" className="text-button" onClick={() => open(year)}>OPEN</button>
       <button type="button" className="text-button is-quiet" onClick={dismiss}>NOT NOW</button></div>
     <span className="year-review-card-mark" aria-hidden="true">{year}</span>
@@ -414,7 +417,7 @@ export function YearReviewProgressEntry({ state, open, today = isoDay() }) {
   return <section className="year-review-entry">
     <p className="eyebrow">YEAR IN REVIEW</p>
     {years.map(year => <button type="button" key={year} className="list-row year-review-entry-row" onClick={() => open(year)}>
-      <span><strong>Your year in Rook · {year}</strong><small>Your training year as a short story</small></span>
+      <span><strong>{year === yearOfReview(today) ? 'Your year so far' : 'Your year in Rook'} · {year}</strong><small>Your training year as a short story</small></span>
       <NavigationChevron />
     </button>)}
   </section>;

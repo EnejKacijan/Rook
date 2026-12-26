@@ -7,6 +7,7 @@ import {
   effectiveGymProfile,
   normalizeGymProfilesState,
   setDefaultGymProfile,
+  workoutGymId,
   updateGymProfile,
 } from "./gymProfiles.js";
 
@@ -25,6 +26,18 @@ function legacyState(equipment = ["dumbbells", "resistance bands"]) {
 }
 
 describe("Gym Profiles", () => {
+  it('keeps older untagged history at the original gym after changing the default and reloading', () => {
+    const state = legacyState(['full gym']);
+    normalizeGymProfilesState(state);
+    const original = state.defaultGymProfileId;
+    const {gym} = createGymProfile(state, {name:'City Gym',equipment:['full gym'],makeDefault:true});
+    state.program = null;
+    const loaded = deserializeState(JSON.parse(serializeState(state)));
+    expect(workoutGymId(loaded,{})).toBe(gym.id);
+    expect(workoutGymId(loaded,{completedAt:'2026-10-12'})).toBe(original);
+    expect(workoutGymId(loaded,{completedAt:'2026-10-12',adjustment:{gymProfileId:gym.id}})).toBe(gym.id);
+  });
+
   it("migrates the first profile from existing equipment with a stable ID", () => {
     const state = legacyState();
     normalizeGymProfilesState(state, "2026-09-05T10:00:00.000Z");

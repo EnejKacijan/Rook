@@ -7,7 +7,7 @@ import {AnimatedDetails} from './AnimatedDetails.jsx';
 import {observeVisibleMotion} from './visibleMotion.js';
 import './trainingStreak.css';
 
-export function ProfileTrainingStreak({state,Modal,backgroundRef}) {
+export function TrainingStreakRow({state,Modal,backgroundRef}) {
   const day = useCalendarDay();
   const streak = useMemo(() => weeklyTrainingStreak(state), [state.workouts, state.optionalSessions, day]);
   const weeks=value=>`${value} ${value===1?'week':'weeks'}`;
@@ -47,9 +47,10 @@ function TrainingStreakDetails({streak}) {
     </div></AnimatedDetails>
   </>;
 }
-export function StreakReward({gain, profileId, Modal, backgroundRef, headingRef, allowMoment=true}) {
+export function StreakReward({gain, state, Modal, backgroundRef, headingRef, allowMoment=true}) {
   const [moment, setMoment] = useState(false);
   const week = gain?.week;
+  const profileId = state.profile.id;
   useEffect(() => {
     const heading = headingRef.current;
     if (!week || !allowMoment || !heading) return undefined;
@@ -72,9 +73,6 @@ export function StreakReward({gain, profileId, Modal, backgroundRef, headingRef,
   return <>
     {moment && <StreakGainMoment Modal={Modal} gain={gain} onClose={() => setMoment(false)}
       backgroundRef={backgroundRef} returnFocusRef={headingRef}/>}
-    <section className="completion-streak" aria-label={`${gain.current}-week streak`}>
-      <span className="completion-streak-label">Weekly streak</span>
-      <strong>{gain.current} {gain.current === 1 ? 'week' : 'weeks'}</strong>
-    </section>
+    <TrainingStreakRow state={state} Modal={Modal} backgroundRef={backgroundRef}/>
   </>;
 }

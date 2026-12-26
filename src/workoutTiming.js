@@ -22,6 +22,10 @@ const activityShape=workout=>JSON.stringify([workout.exercises,workout.exerciseI
 export function markWorkoutActivity(before,next,now=Date.now()){
   const old=before.activeWorkout,active=next.activeWorkout;
   if(!old||!active||old.id!==active.id||old.startedAt!==active.startedAt||activityShape(old)===activityShape(active))return next;
+  // A confirmed recovery can also backfill sets in the same transaction.
+  // Its break was already excluded by continueIdleWorkout.
+  const recoveryId=active.timingRecoveryIds?.at(-1);
+  if(recoveryId && !old.timingRecoveryIds?.includes(recoveryId))return next;
   if(workoutNeedsRecovery(old,now))return {...next,activeWorkout:{...active,unreviewedIdleSince:lastWorkoutActivity(old,now)}};
   if(Number.isFinite(active.lastMeaningfulWorkoutActivityAt)&&active.lastMeaningfulWorkoutActivityAt!==old.lastMeaningfulWorkoutActivityAt)return next;
   return {...next,activeWorkout:{...active,lastMeaningfulWorkoutActivityAt:now}};

@@ -52,7 +52,7 @@ import { validateSupersetExercises } from "./supersets.js";
 import { workoutGuideExercises } from "./workoutGuideCatalog.js";
 import { unilateralExercises } from "./unilateralExercises.js";
 import { PLATE_LOADING_RELATION_BY_EXERCISE_ID } from "./plateCalculator.js";
-import { effectiveGymContext, normalizeGymProfilesState } from "./gymProfiles.js";
+import { effectiveGymContext, normalizeGymProfilesState, workoutGymId, workoutGymSnapshot } from "./gymProfiles.js";
 import {
   normalizeSubstitutionPreferencesState,
   rankSubstitutionCandidates,
@@ -9031,6 +9031,17 @@ export function previousExercise(workouts, exerciseId, importRole = null, entryI
   }
   return null;
 }
+// Only machines and pulleys have a load scale specific to the location.
+export function gymSpecificExercise(exercise) {
+  const item = exerciseCatalog[exercise.exerciseId] || exercise.importedExercise || exercise;
+  return [item.equipment].flat().some(key => key === 'machines' || key === 'cables');
+}
+
+export function gymHistory(state, history, exercise, gymId = state?.preparationGymId || workoutGymId(state, state?.activeWorkout)) {
+  if (!state || !gymId || !gymSpecificExercise(exercise)) return history;
+  return history.filter(workout => workoutGymId(state, workout) === gymId);
+}
+
 export function previousExerciseForWorkout(workouts, exercise, slot) {
   if (!slot) return previousExercise(workouts, exercise.exerciseId);
   for (const workout of [...workouts].reverse()) {
@@ -9325,8 +9336,10 @@ export function startWorkout(state, template, startedAt = Date.now()) {
   const canonicalPlanDate = (extraRepeat ? today : template.recoveredMove?.date) || occurrence?.scheduledDate || template.todayOnlyAdjustment?.date || state.selectedDate || today;
   const normalHistory = normalProgressionHistory(state.workouts);
   const source = {...template, programDayId:template.id};
+  const gymId = workoutGymId(state, template);
   const workout = {
     id: uid("active"),
+    ...workoutGymSnapshot(state, template),
     ...(extraRepeat ? {source:'repeat', repeatedFromWorkoutId:template.repeatedFromWorkoutId} : {}),
     ...(isRepeatAdjustment(template.todayOnlyAdjustment)?{source:'repeat',repeatedFromWorkoutId:template.todayOnlyAdjustment.sourceWorkoutId}:{}),
     templateId: template.weekday,
@@ -9373,13 +9386,16 @@ export function startWorkout(state, template, startedAt = Date.now()) {
       const definition = applySavedExerciseLoggingMode(state.profile, preparedExercise(base));
       const slot = plannedExerciseSlot(state.program, base, source);
       const loadRequirement = exerciseLoadRequirement(base);
-      const reviewedStart = base.nextBlockStartingLoad && template.trainingBlock && base.nextBlockStartingLoad.blockId === template.trainingBlock.blockId &&
-        !(state.workouts || []).some(session => session.completedAt && session.trainingBlock?.blockId === template.trainingBlock?.blockId &&
+      const localHistory = gymHistory(state, normalHistory, base, gymId);
+      const otherGymLoad = base.nextBlockStartingLoad && gymSpecificExercise(base) &&
+        gymId !== (base.nextBlockStartingLoad.gymProfileId || state.profile.legacyGymProfileId || state.defaultGymProfileId);
+      const reviewedStart = !otherGymLoad && base.nextBlockStartingLoad && template.trainingBlock && base.nextBlockStartingLoad.blockId === template.trainingBlock.blockId &&
+        !localHistory.some(session => session.completedAt && session.trainingBlock?.blockId === template.trainingBlock?.blockId &&
           (slot ? [exerciseInPlannedSlot(session, slot)] : session.exercises || []).some(item => item?.exerciseId === base.exerciseId && item.sets?.some(set => set.completed)))
         ? base.nextBlockStartingLoad.weight : null;
       const repeatedPrescription=template.exercises.filter(e=>e.exerciseId===base.exerciseId).length>1;
-      const previous = slot ? previousExerciseForWorkout(normalHistory, base, slot)
-        : previousExercise(normalHistory, base.exerciseId, base.importRole, repeatedPrescription?base.id:null);
+      const previous = slot ? previousExerciseForWorkout(localHistory, base, slot)
+        : previousExercise(localHistory, base.exerciseId, base.importRole, repeatedPrescription?base.id:null);
       const compatiblePrevious = previous &&
         loggingModeOf(previous) === loggingModeOf(definition) &&
         exerciseMeasure(previous) === exerciseMeasure(base) &&
@@ -9391,6 +9407,7 @@ export function startWorkout(state, template, startedAt = Date.now()) {
         templatePrescription:reusableExerciseDefinition(base,{prescribed:true}),
         sets: definition.sets.map((set, index) => {
           const candidatePreviousSet = completedPreviousSets[index];
+          const targetWeight = otherGymLoad && set.weight === base.nextBlockStartingLoad.weight ? null : set.weight;
           // Keep the logged count, even if the plan changes the load. When
           // there is no corresponding set, history may lower the default.
           // Today-only adjustments have already previewed their defaults.
@@ -9401,12 +9418,12 @@ export function startWorkout(state, template, startedAt = Date.now()) {
           const previousSet =
             candidatePreviousSet &&
             setTypeOf(candidatePreviousSet) === setTypeOf(set) &&
-            !(slot && plannedLoadChanged(set.weight, compatiblePrevious, index))
+            !(slot && !otherGymLoad && plannedLoadChanged(targetWeight, compatiblePrevious, index))
               ? candidatePreviousSet
               : null;
           const weight = loadRequirement === "none"
             ? null
-            : recovered || hasUnspecifiedRepTarget(base) ? set.weight ?? null : reviewedStart ?? previousSet?.weight ?? set.weight ?? null;
+            : recovered || hasUnspecifiedRepTarget(base) ? targetWeight ?? null : reviewedStart ?? previousSet?.weight ?? targetWeight ?? null;
           return {
             ...set,
             id: uid("set"),
@@ -11101,7 +11118,7 @@ export function deterministicCoach(state, message) {
   if (referenced) {
     const exerciseId = referenced.exerciseId || referenced.id;
     const name = nameFor(referenced);
-    const history = previousExercise(state.workouts, exerciseId);
+    const history = previousExercise(gymHistory(state, state.workouts, {exerciseId}), exerciseId);
     if (!history)
       return {
         text: `You do not have a completed ${name} session yet, so there is no performance history to evaluate. Log the first session and I can assess the next target.`,

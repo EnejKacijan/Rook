@@ -6,7 +6,7 @@ const overflowAttribute = 'data-rook-overflow-scroll';
 const sheetScrollBody = [
   '.sheet-scroll', '[data-exercise-search-scroll]', '[data-sheet-form-scroll]',
   '.profile-setting-scroll', '.plan-workout-actions-body', '.plan-start-content',
-  '.queue-exercise-preview', '.import-decision-scroll', '.workout-recovery-content',
+  '.queue-exercise-preview', '.import-decision-scroll',
 ].join(', ');
 
 // Optional inner scrollers must hand a gesture to their parent while they fit.

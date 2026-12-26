@@ -23,7 +23,7 @@ import { presentNativeFile } from './platformFileActions.js';
 import { handleExternalLinkClick } from './externalLink.js';
 import { PersonalThemesProvider, usePersonalThemes } from './PersonalThemesContext.jsx';
 import { SeasonArrival, seasonHasArrival } from './SeasonArrival.jsx';
-import { ProfileTrainingStreak, StreakReward } from './TrainingStreak.jsx';
+import { TrainingStreakRow, StreakReward } from './TrainingStreak.jsx';
 import { completedActivityStreakGain, completedWorkoutStreakGain } from './trainingStreak.js';
 import { ThemeNewBadge } from './ThemeNewBadge.jsx';
 import { useInitialThemeDiscovery } from './useThemeDiscovery.js';
@@ -369,7 +369,7 @@ import {
   plannedWorkoutForDate,
   workoutAdjustmentForDate,
   pluralize,
-  previousExerciseForWorkout,
+  previousExerciseForWorkout, gymHistory, gymSpecificExercise,
   profileIsUnder18,
   recentExerciseProgress,
   refreshWorkoutWarmup,
@@ -439,7 +439,7 @@ import {
 } from "./workoutExport.js";
 import { sessionLogSetParts } from "./sessionLog.js";
 import {
-  ADJUST_TODAY_MODES,
+  ADJUST_TODAY_MODES, buildGymWeek, applyGymWeek, remainingGymDates,
   applyTodayAdjustment,
   buildTodayAdjustment,
   manualTodayEligibility,
@@ -457,7 +457,7 @@ import {
   createGymProfile,
   defaultGymProfile,
   deleteGymProfile,
-  effectiveGymContext,
+  effectiveGymContext, workoutGymId,
   effectiveGymProfile,
   equipmentProfile,
   normalizeGymEquipment,
@@ -4703,7 +4703,7 @@ export function ActiveOptionalSession({ state, update, setPage }) {
               </div>
             )}
           </dl>
-          <StreakReward gain={streakGain} profileId={state.profile.id} Modal={ModalLayer}
+          <StreakReward gain={streakGain} state={state} Modal={ModalLayer}
             backgroundRef={screenRef} headingRef={completedHeading}/>
           <p>{isConditioning(completedSummary) ? 'Your strength plan is unchanged.' : 'Your planned rest day is unchanged.'}</p>
           <Button onClick={() => setPage("today")}>DONE</Button>
@@ -4998,8 +4998,12 @@ export function Today({
   const showingOneOff=Boolean(oneOff&&(!scheduled.template||scheduled.template.id===oneOff.id||selectedOneOff===oneOff.id));
   const {recurringTemplate,adaptedTemplate,template,occurrence}=showingOneOff
     ? {recurringTemplate:null,adaptedTemplate:oneOff,template:oneOff,occurrence:null} : scheduled;
-  const todayAdjustment = viewingToday && recurringTemplate?.id === template?.id && template?.todayOnlyAdjustment;
-  const upcomingAdjustment = selectedIso > todayKey && weekKey(selectedIso) === weekKey(todayKey) &&
+  // A location-only change is already shown under the workout name and
+  // can be changed back from the same gym picker.
+  const gymOnly = template?.todayOnlyAdjustment?.gymProfileId && template.todayOnlyAdjustment.mode === ADJUST_TODAY_MODES.equipment &&
+    template.todayOnlyAdjustment.changes?.length === 0;
+  const todayAdjustment = !gymOnly && viewingToday && recurringTemplate?.id === template?.id && template?.todayOnlyAdjustment;
+  const upcomingAdjustment = !gymOnly && selectedIso > todayKey && weekKey(selectedIso) === weekKey(todayKey) &&
     occurrence?.status === 'planned' && template?.todayOnlyAdjustment;
   const trainingSafety = trainingSafetyFor(state.profile);
   const restrictedTemplateConflicts = trainingSafetyBlocks(trainingSafety.status)
@@ -5706,7 +5710,7 @@ export function Today({
   const ownHistory = progressionHistoryForPhase(historyBeforeSelectedDate, isDeloadWorkout(session));
   const exerciseHistory = new Map(session.exercises.map(exercise => {
     const slot = plannedExerciseSlot(state.program, exercise, {...session, programDayId:template?.id || session.id});
-    return [exercise.id, previousExerciseForWorkout(slot ? ownHistory : historyBeforeSelectedDate, exercise, slot)];
+    return [exercise.id, previousExerciseForWorkout(gymHistory(state,slot ? ownHistory : historyBeforeSelectedDate,exercise,workoutGymId(state,session)), exercise, slot)];
   }));
   const isFirstSession =
     !completed && !prior && ![...exerciseHistory.values()].some(Boolean);
@@ -5808,6 +5812,7 @@ export function Today({
         {hasLoggedWorkout || outsideApp
           ? <CompletedSessionOverview workout={completed} exerciseProgress={endedEarly ? exerciseProgress : undefined} />
           : <WorkoutTitle workout={session} day={selectedDay} />}
+        {state.gymProfiles?.length > 1 && <p className="muted">{session.gymProfileName || session.todayOnlyAdjustment?.gymProfileName || state.gymProfiles.find(gym=>gym.id===workoutGymId(state,session))?.name}</p>}
         <CombinedProvenance adjustment={session.adjustment || session.todayOnlyAdjustment} />
         {showingOneOff && <p className="muted">{additionalRepeat ? 'Extra workout · Repeat' : <>One-off workout · {viewingToday?'Today only':displayDate(selectedDate)}</>}</p>}
         {session.flexibleWeekMoved && <div className="flexible-week-origin">Moved from {displayDate(localDate(session.originalScheduledDate))}{scheduleReview.moved.some(change=>change.id===session.logicalSessionId)&&<button type="button" className="text-button schedule-change-link" onClick={()=>setDetail({flexibleWeek:{reviewExisting:true,focusSessionId:session.logicalSessionId}})}>View change</button>}</div>}
@@ -6416,6 +6421,7 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
     const controller = previousValuesController.current;
     setDetail({options:currentExercise,onMoveCurrent:moveCurrentExercise,onRemoveCurrent:removeActiveExercise,
       draftGuard:preserveWorkoutDraftsRef,
+      otherGymValues:controller?.hasAlternative,
       onShowPreviousValues:controller?.available() ? () => {
         if (previousValuesController.current?.identity === controller.identity) previousValuesController.current.open();
       } : null});
@@ -6580,7 +6586,7 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
   );
   const currentExercise = active?.exercises?.[active.exerciseIndex] || null;
   const activeArtwork = useAvailableImage(state.profile.showExerciseImages !== false ? exerciseArt(currentExercise) : null);
-  const timingRecovery=showTimingReview&&createPortal(<ModalLayer backgroundRef={screenRef} close={()=>{setDismissedTimingReview(timingReview.key);preserveWorkoutDraftsRef.current=false;}}>{requestClose=><WorkoutRecoverySheet state={state} update={update} review={timingReview} Header={SheetHeader} close={requestClose} busy={finishing} finishError={combinedSaveError} onClearError={()=>setCombinedSaveError('')} onContinued={()=>{preserveWorkoutDraftsRef.current=false;setDismissedTimingReview(null);setNow(Date.now());}} onFinish={timing=>finishWorkout(timing)}/>}</ModalLayer>,document.body);
+  const timingRecovery=showTimingReview&&createPortal(<ModalLayer backgroundRef={screenRef} close={()=>{setDismissedTimingReview(timingReview.key);preserveWorkoutDraftsRef.current=false;}}>{requestClose=><WorkoutRecoverySheet key={timingReview.key} state={state} update={update} review={timingReview} Header={SheetHeader} close={requestClose} busy={finishing} finishError={combinedSaveError} onClearError={()=>setCombinedSaveError('')} onContinued={()=>{preserveWorkoutDraftsRef.current=false;setDismissedTimingReview(null);setNow(Date.now());}} onFinish={(timing, workout)=>finishWorkout(timing, workout)}/>}</ModalLayer>,document.body);
   const upcomingExercise = active?.exercises?.[active.exerciseIndex + 1] || null;
   useEffect(() => {
     if (state.profile.showExerciseImages === false) return;
@@ -6642,8 +6648,10 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
   const sameExerciseSlots = slot ? plannedSlotsForExercise(state.program, exercise.exerciseId) : [];
   const scopedWorkoutName = !deloadSession && slot && sameExerciseSlots.length > 1
     ? plannedSlotLabel(slot, sameExerciseSlots) : null;
-  const prior = previousExerciseForWorkout(progressionHistoryForPhase(state.workouts,deloadSession), exercise, slot);
-  const hasDeloadHistory = state.workouts.some(workout => isDeloadWorkout(workout) && (slot
+  const gymScoped = gymSpecificExercise(exercise) && state.gymProfiles?.length > 1;
+  const localHistory = gymHistory(state,state.workouts,exercise);
+  const prior = previousExerciseForWorkout(progressionHistoryForPhase(localHistory,deloadSession), exercise, slot);
+  const hasDeloadHistory = localHistory.some(workout => isDeloadWorkout(workout) && (slot
     ? exerciseInPlannedSlot(workout, slot)?.exerciseId === exercise.exerciseId
     : workout.exercises?.some(item => item.exerciseId === exercise.exerciseId)));
   const priorSets = prior?.sets.filter(set => set.completed) || [];
@@ -7000,14 +7008,15 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
     setConfirmation(null);
     revealExercise({...active, exerciseIndex:index}, announcement);
   };
-  const finishWorkout = (timing = null) => {
+  const finishWorkout = (timing = null, reviewedWorkout = null) => {
     if (workoutActionLockRef.current) return;
     workoutActionLockRef.current = true;
     flushSync(() => { setFinishing(true); setCombinedSaveError(''); });
     try {
       // Read after numeric draft commits. Persist the canonical result before
       // publishing success; a failed write leaves this live session untouched.
-      const before = removalStateRef.current;
+      const latest = removalStateRef.current;
+      const before = reviewedWorkout ? {...latest,activeWorkout:reviewedWorkout} : latest;
       const combined = isCombinedAdjustment(before.activeWorkout?.adjustment);
       const {state: next, reversal} = completeWorkoutReversibly(before,timing?.timingReviewedAt?timing:null);
       if (combined) persistCombinedState(before, next, saveState);
@@ -7017,7 +7026,10 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
       if (completed) noteWeeklyConsistencyFromFinish(before, next);
       if (completed) {
         onLiveFinish?.({priorWorkouts:before.workouts,startedAt:before.activeWorkout.startedAt,workoutId:reversal?.workoutId,reversal,presented:false});
-        if (!before.workouts.length) trackFunnelEventOnce('first_workout_completed', {setCount:summary.completed,endedEarly:summary.completed<summary.total});
+        if (!before.workouts.length) {
+          const logged = workoutSetSummary(before.activeWorkout);
+          trackFunnelEventOnce('first_workout_completed', {setCount:logged.completed,endedEarly:logged.completed<logged.total});
+        }
       }
       update(() => next, {persistedState:next, ...(combined && {planVersion:false})});
       setConfirmation(null);
@@ -7523,7 +7535,7 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
               aria-description={replacement?.detailsHidden ? "Includes replacement actions." : exerciseNotes.length ? `${exerciseNotes.length === 1 ? "Note" : `${exerciseNotes.length} notes`} added. Open Exercise notes in this menu.` : "Includes Add note."}
               title="Exercise options"
               data-workout-options
-              onPointerDown={event => event.preventDefault()}
+              onMouseDown={event => event.preventDefault()}
               onClick={openExerciseOptions}
             >
               <OverflowIcon/>
@@ -7564,6 +7576,7 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
             {deloadSession&&<small className="exercise-history-meta">Deload · recovery session</small>}
             {(!sessionExercise || !prior) && <small className="exercise-history-meta">
               {prior ? `${priorLabel} ${priorValues}` : firstLabel}
+              {gymScoped && active.gymProfileName ? ` · ${active.gymProfileName}` : ''}
             </small>}
             {performancePr && (
                 <ExerciseRecordBadge
@@ -7633,7 +7646,7 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
       {loggingChoice && <ActiveLoggingChange key={`${active.id}:${exercise.id}:${exercise.exerciseId}:${loggingChoice.mode}`}
         state={state} exercise={exercise} choice={loggingChoice} update={update}
         onAction={() => focusNavigationTarget(screenRef.current?.querySelector('.exercise-options-button'))}/>}
-      {(sessionExercise || prior) && <FreestylePrevious state={state} exercise={exercise} update={update} workoutName={scopedWorkoutName} screenRef={screenRef} controllerRef={previousValuesController} Modal={ModalLayer} Header={SheetHeader} />}
+      {(sessionExercise || prior || gymScoped) && <FreestylePrevious state={state} exercise={exercise} update={update} workoutName={scopedWorkoutName} screenRef={screenRef} controllerRef={previousValuesController} Modal={ModalLayer} Header={SheetHeader} />}
       {progressionTipsEnabled(state.profile) && recommendation && (
         <section
           className={`recommendation ${recommendation.type} guidance-${progressionCopy.tone} ${recommendationApplied ? "applied" : ""}`}
@@ -8913,9 +8926,10 @@ export function TodayActionsSheet({state,update,close,setDetail,date,hasWorkout,
   const occurrence=occurrences.find(s=>s.scheduledDate===date && ['planned','missed','optional'].includes(s.status)) || firstPlanWeekWorkouts(state,today).find(item=>item.originalDate===date);
   const occurrenceId=occurrence?.logicalSessionId;
   const recoverDate=calendarShortcut && occurrence?.status==='missed' && missed.some(item=>item.logicalSessionId===occurrenceId);
-  const canAdjustWorkout=Boolean((date>today || date===today && calendarShortcut) && weekKey(date)===weekKey(today) && occurrence?.status==='planned' &&
+  const canPrepareDay=Boolean(date>=today && weekKey(date)===weekKey(today) && occurrence?.status==='planned' &&
     !occurrence.firstPlanWeek && !manualTodayEligibility(state,date,occurrence.workout) &&
     !needsDeloadChoice(state,occurrence.workout));
+  const canAdjustWorkout=canPrepareDay && (date>today || calendarShortcut);
   const canMove=useMemo(()=>Boolean(occurrenceId && planner.hasMove(occurrenceId)),[planner,occurrenceId]);
   const canSwap=useMemo(()=>Boolean(occurrenceId && planner.swaps(occurrenceId).length),[planner,occurrenceId]);
   const canAdjust=useMemo(()=>planner.hasScheduleAction(scheduleChanges),[planner,scheduleChanges]);
@@ -8967,6 +8981,9 @@ export function TodayActionsSheet({state,update,close,setDetail,date,hasWorkout,
     {records.length>0 && canStartOptionalSession(state,date) && <button type="button" className="list-row" onClick={()=>{if(canStartOptionalSession(state,date))setDetail({conditioning:date});}}><span>Conditioning</span><NavigationChevron/></button>}
     {repeatRecords.length>0 && <button className="list-row" data-day-action="repeat" onClick={event=>chooseRecord('repeat',event)}><span>{repeatLabel}</span><NavigationChevron/></button>}
     {weekShiftRecords.map(({record,sessionId})=><button className="list-row" data-day-action="shift-week" key={sessionId} onClick={()=>setDetail({flexibleWeek:{sessionId,shift:true}})}><span>{weekShiftRecords.length===1?'Shift remaining workouts this week':`Shift workouts after ${record.name}`}</span><NavigationChevron/></button>)}
+    {canPrepareDay && state.gymProfiles?.length > 1 && <button type="button" className="list-row" onClick={()=>setDetail({adjustToday:{date,view:'gym'}})}>
+      <span>Change gym<small>{todayEquipmentContext(state,date,occurrence.workout).name || 'Custom equipment'}</small></span><NavigationChevron/>
+    </button>}
     {canAdjustWorkout&&<button type="button" className="list-row" onClick={()=>setDetail({adjustToday:{date,view:'mode'}})}><span>{date===today?'Adjust today':'Adjust workout'}<small>Only for {displayDate(localDate(date))}</small></span><NavigationChevron/></button>}
     {occurrence && !recoverDate && <>
       {date!==today && canUseWorkoutToday(state,{sessionId:occurrence.logicalSessionId},today,planner) && <button className="list-row" onClick={()=>setDetail({useWorkoutToday:{sessionId:occurrence.logicalSessionId}})}><span>{occurrence.firstPlanWeek?'Use this workout today':occurrence.status==='missed'?'Train this workout today':'Train today instead'}</span><NavigationChevron/></button>}
@@ -9314,7 +9331,7 @@ export function Complete({ state, update, setPage, setDetail, liveFinish, persis
       {recognition?.type === 'milestone' && <p id={recognitionId} className="completion-recognition">
         <strong>{recognition.label}</strong>
       </p>}
-      <StreakReward gain={streakGain} profileId={state.profile.id} Modal={ModalLayer}
+      <StreakReward gain={streakGain} state={state} Modal={ModalLayer}
         backgroundRef={completeScreenRef} headingRef={headingRef} allowMoment={allowStreakMoment}/>
       {finishedBlock && <section className="completion-block-card" aria-label="Training block complete">
         <Eyebrow>BLOCK COMPLETE</Eyebrow>
@@ -11430,12 +11447,13 @@ function ProgressionRow({row,units,onClick}) {
     type="button"
     data-progression-exercise-id={exercise.exerciseId}
     data-progression-entry-id={row.slot?.exercise.id}
+    data-progression-gym-id={row.gym?.id}
     className={`list-row progression-row progression-${result.type}${/smaller increment/i.test(result.title)?' progression-caution':''}`}
     onClick={onClick}
   >
     <span>
       <strong>{exerciseName(exercise)}</strong>
-      <small>{row.slot && `${plannedSlotLabel(row.slot, row.slots)} · `}{progressionPresentation(result,exercise,units).heading}</small>
+      <small>{row.gym && `${row.gym.name} · `}{row.slot && `${plannedSlotLabel(row.slot, row.slots)} · `}{progressionPresentation(result,exercise,units).heading}</small>
       {result.type==='progress'&&result.weight?<small className="progression-next">Next: {displayWeight(result.weight,units)} {weightUnit(units)}</small>:null}
     </span>
     <NavigationChevron className="navigation-chevron"/>
@@ -11451,19 +11469,20 @@ function ProgressionOverview({state,setDetail,close,initial={}}) {
     if(!initial.focusExerciseId)return undefined;
     const frame=requestAnimationFrame(()=>{
       const row=[...surface.querySelectorAll('[data-progression-exercise-id]')].find(item=>item.dataset.progressionExerciseId===initial.focusExerciseId &&
+        (!initial.focusGymId || item.dataset.progressionGymId===initial.focusGymId) &&
         (!initial.focusEntryId || item.dataset.progressionEntryId===initial.focusEntryId));
       row?.focus({preventScroll:true});
       surface.scrollTop=initial.scroll||0;
     });
     return()=>cancelAnimationFrame(frame);
-  },[initial.scroll,initial.focusExerciseId,initial.focusEntryId]);
+  },[initial.scroll,initial.focusExerciseId,initial.focusEntryId,initial.focusGymId]);
   return <main ref={ref} className="screen detail-screen progression-all-screen">
     <SheetHeader title="Exercise progression" onBack={close} backLabel="Back to Progress" onClose={close}/>
     <p className="progression-all-count">{progressionSummary(rows).label}</p>
     <div className="progression-all-list">
-      {rows.map(row=><ProgressionRow key={row.slot?.exercise.id || row.exercise.exerciseId} row={row} units={state.profile.units} onClick={()=>{
-        const returnTo={...initial,scroll:ref.current?.scrollTop||0,focusExerciseId:row.exercise.exerciseId,focusEntryId:row.slot?.exercise.id};
-        setDetail({exercise:row.exercise,exerciseSlotId:row.slot?.exercise.id,returnToProgression:returnTo});
+      {rows.map(row=><ProgressionRow key={JSON.stringify([row.slot?.exercise.id || row.exercise.exerciseId,row.gym?.id])} row={row} units={state.profile.units} onClick={()=>{
+        const returnTo={...initial,scroll:ref.current?.scrollTop||0,focusExerciseId:row.exercise.exerciseId,focusEntryId:row.slot?.exercise.id,focusGymId:row.gym?.id};
+        setDetail({exercise:row.exercise,exerciseSlotId:row.slot?.exercise.id,gymId:row.gym?.id,returnToProgression:returnTo});
       }}/>)}
     </div>
     {!rows.length&&<p className="progression-empty">More comparable sessions are needed before ROOK can suggest a progression.</p>}
@@ -11599,7 +11618,7 @@ export function Progress({ state, update, setDetail, setPage }) {
         <Eyebrow>PROGRESSION</Eyebrow>
         {progressionRows.length ? (
           progressionRows.map(row => (
-            <ProgressionRow key={row.slot?.exercise.id || row.exercise.exerciseId} row={row} units={state.profile.units} onClick={() => setDetail({ exercise: row.exercise, exerciseSlotId:row.slot?.exercise.id })}/>
+            <ProgressionRow key={JSON.stringify([row.slot?.exercise.id || row.exercise.exerciseId,row.gym?.id])} row={row} units={state.profile.units} onClick={() => setDetail({ exercise: row.exercise, exerciseSlotId:row.slot?.exercise.id,gymId:row.gym?.id })}/>
           ))
         ) : (
           <p className="progression-empty">
@@ -12214,7 +12233,7 @@ export function Profile({ state, update, setDetail, setPage, onLogout, accountSy
         </div>}
       </header>
       {!area && membershipSlot}
-      {!area && <ProfileTrainingStreak state={state} Modal={ModalLayer} backgroundRef={profileRef}/>}
+      {!area && <TrainingStreakRow state={state} Modal={ModalLayer} backgroundRef={profileRef}/>}
       {area === 'training' && (
         <section>
           <Eyebrow>ABOUT YOU</Eyebrow>
@@ -15156,7 +15175,7 @@ export function PlanEditor({
                   ? progressionHistoryForPhase(exerciseState?.workouts, isDeloadWorkout(exerciseState?.activeWorkout) || exercise.blockPrescription?.phase === 'deload')
                   : [];
                 const historySlot = plannedExerciseSlot(exerciseState?.program, exercise);
-                const lastPreparedExercise = previousExerciseForWorkout(lastPreparedWorkouts, exercise, historySlot);
+                const lastPreparedExercise = previousExerciseForWorkout(gymHistory(exerciseState,lastPreparedWorkouts,exercise), exercise, historySlot);
                 const lastPreparedSets = lastPreparedExercise?.sets.filter(set => set.completed) || [];
                 const lastPreparedDate = lastPreparedExercise
                   ? workoutPerformedDate(lastPreparedWorkouts.find(workout => workout.exercises?.includes(lastPreparedExercise)))
@@ -18891,9 +18910,12 @@ export function AdjustTodaySheet({ state, update, close, setPage, onAskCoach, re
   const original = plannedWorkoutForDate(state, date);
   const existing = workoutAdjustmentForDate(state,date,original);
   const [step, setStep] = useState(
-    ["review", "restore"].includes(request.view) && existing ? "review" : "mode",
+    request.view === 'gym' ? 'equipment' : ["review", "restore"].includes(request.view) && existing ? "review" : "mode",
   );
-  const [mode, setMode] = useState(null);
+  const [mode, setMode] = useState(request.view === 'gym' ? ADJUST_TODAY_MODES.equipment : null);
+  const [weekScope, setWeekScope] = useState(false);
+  const [gymWeek, setGymWeek] = useState([]);
+  const weekDates = useMemo(() => step === 'equipment' && state.gymProfiles?.length > 1 ? remainingGymDates(state) : [], [state,step]);
   const [minutes, setMinutes] = useState(30);
   const [customMinutes, setCustomMinutes] = useState("");
   const currentEquipmentContext = todayEquipmentContext(state, date, original);
@@ -18902,10 +18924,14 @@ export function AdjustTodaySheet({ state, update, close, setPage, onAskCoach, re
   const selectedGymId = customEquipment ? null : equipmentSelection.gymProfileId;
   const selectedGym = (state.gymProfiles || []).find(gym => gym.id === selectedGymId);
   const equipment = normalizeGymEquipment(customEquipment ? equipmentSelection.equipment : selectedGym?.equipment);
-  const meaningfulEquipmentChange = hasMeaningfulEquipmentChange(currentEquipmentContext.equipment, equipment);
+  const forWeek = weekScope && weekDates.length > 1 && !customEquipment && mode === ADJUST_TODAY_MODES.equipment;
+  const meaningfulEquipmentChange = forWeek
+    ? weekDates.some(day => todayEquipmentContext(state,day).id !== selectedGymId)
+    : Boolean(selectedGym && selectedGymId !== currentEquipmentContext.id) || hasMeaningfulEquipmentChange(currentEquipmentContext.equipment, equipment);
   const [unavailableEntryIds, setUnavailableEntryIds] = useState([]);
   const [proposal, setProposal] = useState(existing ? clone(existing) : null);
   const reviewingSaved = Boolean(existing && proposal?.id === existing.id);
+  const gymOnly = proposal?.gymChanged && !proposal.changes.length && !proposal.unresolved.length && !proposal.preservePreparation;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirmRestore, setConfirmRestore] = useState(request.view === "restore");
@@ -18926,7 +18952,7 @@ export function AdjustTodaySheet({ state, update, close, setPage, onAskCoach, re
   const timeError = estimatedOriginal <= 15 ? 'This workout is already about 15 minutes or less. You can edit the exercises directly.' : !Number.isInteger(chosenMinutes) || chosenMinutes < 15 || chosenMinutes > 180
     ? 'Enter a whole number from 15 to 180 minutes.' : chosenMinutes > maximumShorterMinutes
       ? `This workout already takes about ${roundedEstimate(estimatedOriginal)} min. Choose fewer than ${roundedEstimate(estimatedOriginal)} minutes to shorten it.` : '';
-  const title = step === 'review' ? 'Review adjustment' : isToday ? 'Adjust today' : 'Adjust workout';
+  const title = step === 'week' ? 'Review gym change' : step === 'equipment' && request.view === 'gym' ? 'Change gym' : step === 'review' ? 'Review adjustment' : isToday ? 'Adjust today' : 'Adjust workout';
 
   const chooseMode = (next) => {
     setMode(next);
@@ -18950,6 +18976,13 @@ export function AdjustTodaySheet({ state, update, close, setPage, onAskCoach, re
     try {
       await afterVisibleFrame();
       await waitFor(180);
+      if (forWeek) {
+        const proposals = buildGymWeek(state,selectedGymId);
+        if (!proposals.length) { setError('No remaining workouts need this change.'); return; }
+        setGymWeek(proposals);
+        setStep('week');
+        return;
+      }
       const result = buildTodayAdjustment(state, {
         mode,
         date,
@@ -18979,7 +19012,7 @@ export function AdjustTodaySheet({ state, update, close, setPage, onAskCoach, re
     flushSync(() => [...targetCommits.current].forEach(commit => commit()));
     setError("");
     setPersistenceError(false);
-    const result = applyTodayAdjustment(state, proposalRef.current);
+    const result = step === 'week' ? applyGymWeek(state,gymWeek) : applyTodayAdjustment(state, proposalRef.current);
     if (result.status === "conflict") {
       setError("This workout changed. Close this review and create the adjustment again.");
       return;
@@ -19018,13 +19051,14 @@ export function AdjustTodaySheet({ state, update, close, setPage, onAskCoach, re
     setConfirmRestore(false);
     setManualEntryId(null);
     setQuery("");
-    if (step === "review" && proposal && !reviewingSaved) setStep(mode === ADJUST_TODAY_MODES.lessTime ? "time" : mode === ADJUST_TODAY_MODES.equipment ? "equipment" : mode === ADJUST_TODAY_MODES.unavailable ? "unavailable" : "energy");
+    if (step === 'week') setStep('equipment');
+    else if (step === "review" && proposal && !reviewingSaved) setStep(mode === ADJUST_TODAY_MODES.lessTime ? "time" : mode === ADJUST_TODAY_MODES.equipment ? "equipment" : mode === ADJUST_TODAY_MODES.unavailable ? "unavailable" : "energy");
     else setStep("mode");
   };
   const backFromManual = () => { setManualEntryId(null); setQuery(""); };
   const configurationStep = mode === ADJUST_TODAY_MODES.lessTime ? "time" : mode === ADJUST_TODAY_MODES.equipment ? "equipment" : mode === ADJUST_TODAY_MODES.unavailable ? "unavailable" : "energy";
   useSheetBack(screenRef, manualEntryId ? `manual:${manualEntryId}` : step,
-    manualEntryId ? step : step === "mode" ? null : step === "review" && proposal && !reviewingSaved ? configurationStep : "mode",
+    manualEntryId ? step : step === "mode" ? null : step === "week" ? "equipment" : step === "review" && proposal && !reviewingSaved ? configurationStep : "mode",
     manualEntryId ? backFromManual : goBack, !busy && !confirmRestore);
 
   if (manualEntryId && proposal) {
@@ -19068,7 +19102,7 @@ export function AdjustTodaySheet({ state, update, close, setPage, onAskCoach, re
             <button className="choice-row rook-menu-navigation" onClick={()=>setStep('manual-editor')}><span className="rook-menu-copy"><strong>{isToday?"Edit today's exercises":"Edit workout exercises"}</strong><small>Add, replace, reorder and edit targets{isToday?' · Apply for today only':''}</small></span><NavigationChevron/></button>
             {ADJUST_TODAY_OPTIONS.map(([value, label, detail]) => (
               <button className="choice-row rook-menu-navigation" key={value} onClick={() => chooseMode(value)}>
-                <span className="rook-menu-copy"><strong>{label}</strong><small>{!isToday && value===ADJUST_TODAY_MODES.equipment?'Use the equipment available for this workout.':detail}</small>
+                <span className="rook-menu-copy"><strong>{value === ADJUST_TODAY_MODES.equipment && state.gymProfiles?.length > 1 ? 'Different equipment or gym' : label}</strong><small>{!isToday && value===ADJUST_TODAY_MODES.equipment?'Use the equipment available for this workout.':detail}</small>
               </span><NavigationChevron/></button>
             ))}
           </div>
@@ -19108,7 +19142,13 @@ export function AdjustTodaySheet({ state, update, close, setPage, onAskCoach, re
         <>
           <Eyebrow>DIFFERENT EQUIPMENT</Eyebrow>
           <h1>Where are you training?</h1>
-          <p>{isToday?'This choice is for today only. It does not change your default gym.':'This equipment applies to this workout.'}</p>
+          {state.gymProfiles?.length > 1 && !customEquipment ? <>
+            <p>Machine and cable progress is tracked per gym. Free weights stay shared.</p>
+            {weekDates.length > 1 && <div className="adjust-chip-grid gym-scope" role="group" aria-label="Apply gym to">
+              <button type="button" aria-pressed={!weekScope} className={!weekScope?'is-selected':''} onClick={()=>setWeekScope(false)}>This workout</button>
+              <button type="button" aria-pressed={weekScope} className={weekScope?'is-selected':''} onClick={()=>setWeekScope(true)}>Rest of this week</button>
+            </div>}
+          </> : <p>{isToday?'This choice is for today only. It does not change your default gym.':'This equipment applies to this workout.'}</p>}
           <section className="adjust-gym-picker" role="radiogroup" aria-label="Training location for this workout">
             {state.gymProfiles?.length > 0 && <>
             <Eyebrow>USE SAVED GYM</Eyebrow>
@@ -19137,6 +19177,20 @@ export function AdjustTodaySheet({ state, update, close, setPage, onAskCoach, re
           <Button aria-busy={busy || undefined} disabled={busy || (!customEquipment && !selectedGym) || !meaningfulEquipmentChange} onClick={generate}>{busy ? "ADJUSTING…" : "REVIEW CHANGES"}</Button>
         </>
       )}
+      {step === 'week' && !busy && <>
+        <Eyebrow>REST OF THIS WEEK</Eyebrow>
+        <h1>{gymWeek[0]?.gymProfileName}</h1>
+        <p>Only these workouts will change. Your default gym stays the same.</p>
+        {gymWeek.map(item => <section key={item.date} className="adjust-review-section">
+          <strong>{displayDate(localDate(item.date))} · {item.workout.name}</strong>
+          {item.changes.filter(change=>change.kind==='replaced').map(change=><p key={change.entryId}>{change.label} → {change.nextLabel}</p>)}
+          {item.unresolved.map(entry=><p key={entry.entryId} role="alert">{entry.label} needs a replacement. Adjust this workout individually first.</p>)}
+        </section>)}
+        <SheetActionFooter>
+          <Button disabled={gymWeek.some(item=>item.unresolved.length>0)} onClick={apply}>{persistenceError ? 'TRY AGAIN' : 'APPLY GYM CHANGE'}</Button>
+          <Button variant="quiet" onClick={goBack}>BACK</Button>
+        </SheetActionFooter>
+      </>}
       {step === "energy" && (
         <>
           <Eyebrow>LOW ENERGY</Eyebrow>
@@ -19160,17 +19214,17 @@ export function AdjustTodaySheet({ state, update, close, setPage, onAskCoach, re
       {busy && <div className="adjust-loading" role="status"><i aria-hidden="true" /><strong>{isToday?'Adjusting today’s workout…':'Adjusting this workout…'}</strong><small>Checking training intent and workout structure.</small></div>}
       {step === "review" && proposal && !busy && (
         <>
-          <Eyebrow>{isToday?scopeLabel:dateText} · {adjustmentModeLabel(proposal.mode)}</Eyebrow>
+          <Eyebrow>{isToday?scopeLabel:dateText} · {gymOnly ? "Change gym" : adjustmentModeLabel(proposal.mode)}</Eyebrow>
           <h1>{proposal.workout.name}</h1>
-          <p>{proposal.workout.exercises.length} exercises · Estimated time: <span style={{whiteSpace:'nowrap'}}>{roundedEstimate(proposal.originalWorkout.estimatedMinutes || estimateSessionMinutes(proposal.originalWorkout.exercises))} min</span> → <span style={{whiteSpace:'nowrap'}}>{roundedEstimate(proposal.workout.estimatedMinutes)} min</span></p>
-          {proposal.mode === ADJUST_TODAY_MODES.equipment ? <dl className="adjust-equipment-delta"><div><dt>Current</dt><dd>{currentEquipmentContext.name ? `${currentEquipmentContext.name} · ` : ""}{gymEquipmentSummary(currentEquipmentContext.equipment)}</dd></div><div><dt>For this workout</dt><dd>{proposal.gymProfileName ? `${proposal.gymProfileName} · ` : ""}{gymEquipmentSummary(proposal.temporaryEquipment)}</dd></div></dl> : proposal.gymProfileName && <p className="adjust-gym-context">Using {proposal.gymProfileName} equipment {isToday?'today':'for this workout'}</p>}
+          {!gymOnly && <p>{proposal.workout.exercises.length} exercises · Estimated time: <span style={{whiteSpace:'nowrap'}}>{roundedEstimate(proposal.originalWorkout.estimatedMinutes || estimateSessionMinutes(proposal.originalWorkout.exercises))} min</span> → <span style={{whiteSpace:'nowrap'}}>{roundedEstimate(proposal.workout.estimatedMinutes)} min</span></p>}
+          {!reviewingSaved && proposal.mode === ADJUST_TODAY_MODES.equipment ? <dl className="adjust-equipment-delta"><div><dt>Current</dt><dd>{currentEquipmentContext.name ? `${currentEquipmentContext.name} · ` : ""}{gymEquipmentSummary(currentEquipmentContext.equipment)}</dd></div><div><dt>For this workout</dt><dd>{proposal.gymProfileName ? `${proposal.gymProfileName} · ` : ""}{gymEquipmentSummary(proposal.temporaryEquipment)}</dd></div></dl> : proposal.gymProfileName && <p className="adjust-gym-context">Using {proposal.gymProfileName} equipment {isToday?'today':'for this workout'}</p>}
 
           <section className="adjust-review-section">
-            <Eyebrow>CHANGES</Eyebrow>
+            {!gymOnly && <Eyebrow>CHANGES</Eyebrow>}
             {proposal.changes.length ? proposal.changes.map((change, index) => {
               const after=proposal.workout.exercises.find(exercise=>exercise.id===change.entryId);
               return <div className={`adjust-change-row is-${change.kind}`} key={`${change.entryId}-${change.kind}-${index}`}><strong>{change.kind === 'replaced' ? `${change.label} → ${change.nextLabel}` : change.label}</strong><span>{change.kind === 'sets' ? `${pluralize(change.from,'set')} → ${pluralize(change.to,'set')}` : change.kind === 'removed' ? 'Removed' : change.kind === 'manual' ? 'Updated targets' : change.kind === 'rir' ? `${change.from} RIR → ${change.to} RIR` : change.kind === 'unpaired' ? 'Superset → standalone' : 'Replaced'}</span>{after&&['manual','replaced'].includes(change.kind)&&<small>{pluralize(after.sets.length,'set')} · {reviewPrescription(after,{units:state.profile.units})} · {after.restSeconds} sec rest</small>}</div>;
-            }) : <p className="adjust-calm-note">No workout changes needed.</p>}
+            }) : <p className="adjust-calm-note">{gymOnly ? 'Exercises and targets stay the same.' : 'No workout changes needed.'}</p>}
             {proposal.unresolved.map((item) => <div className="adjust-unresolved" role="alert" key={item.entryId}><strong>{item.label} needs a replacement</strong><small>{item.reason}</small><button className="text-button" onClick={() => setManualEntryId(item.entryId)}>Choose replacement</button></div>)}
           </section>
           <ReviewDetails title={`${reviewingSaved?'Full workout':'Edit workout'} · ${proposal.workout.exercises.length} exercises`}>
@@ -19188,7 +19242,7 @@ export function AdjustTodaySheet({ state, update, close, setPage, onAskCoach, re
           {proposal.changes.some(change=>change.reason)&&<ReviewDetails title="Why these changes?"><ul>{[...new Set(proposal.changes.map(change=>change.reason).filter(Boolean))].map(reason=><li key={reason}>{reason}</li>)}</ul></ReviewDetails>}
           <SheetActionFooter enabled={!reviewingSaved && !confirmRestore}>
           {error && <p className="backup-status is-error" role="alert">{error}</p>}
-          {confirmRestore ? <div className="adjust-restore-confirm" role="alert"><strong>Restore the original workout?</strong><small>The adjustment will be removed. Your plan will not change.</small><Button variant="secondary" onClick={restore}>{persistenceError ? "TRY AGAIN" : "RESTORE ORIGINAL"}</Button><Button variant="quiet" onClick={() => { setConfirmRestore(false); setError(""); setPersistenceError(false); }}>KEEP ADJUSTMENT</Button></div> : reviewingSaved ? <><Button variant="secondary" onClick={() => setConfirmRestore(true)}>RESTORE ORIGINAL</Button><Button variant="quiet" onClick={close}>DONE</Button></> : !proposal.meaningful && !proposal.unresolved.length ? <Button onClick={close}>DONE</Button> : <><Button variant={error && !persistenceError ? "secondary" : "primary"} disabled={Boolean(error && !persistenceError) || proposal.unresolved.length || !proposal.meaningful} onClick={apply}>{persistenceError ? "TRY AGAIN" : isToday?"USE THIS WORKOUT":"SAVE ADJUSTMENT"}</Button><Button data-keyboard-secondary variant="quiet" onClick={close}>CANCEL</Button></>}
+          {confirmRestore ? <div className="adjust-restore-confirm" role="alert"><strong>Restore the original workout?</strong><small>The adjustment will be removed. Your plan will not change.</small><Button variant="secondary" onClick={restore}>{persistenceError ? "TRY AGAIN" : "RESTORE ORIGINAL"}</Button><Button variant="quiet" onClick={() => { setConfirmRestore(false); setError(""); setPersistenceError(false); }}>KEEP ADJUSTMENT</Button></div> : reviewingSaved ? <><Button variant="secondary" onClick={() => setConfirmRestore(true)}>RESTORE ORIGINAL</Button><Button variant="quiet" onClick={close}>DONE</Button></> : !proposal.meaningful && !proposal.unresolved.length ? <Button onClick={close}>DONE</Button> : <><Button variant={error && !persistenceError ? "secondary" : "primary"} disabled={Boolean(error && !persistenceError) || proposal.unresolved.length || !proposal.meaningful} onClick={apply}>{persistenceError ? "TRY AGAIN" : gymOnly ? "APPLY GYM CHANGE" : isToday?"USE THIS WORKOUT":"SAVE ADJUSTMENT"}</Button><Button data-keyboard-secondary variant="quiet" onClick={close}>CANCEL</Button></>}
           </SheetActionFooter>
         </>
       )}
@@ -19212,6 +19266,7 @@ export function Detail({
 }) {
   const panelRef = useRef(null);
   const [workoutFilter, setWorkoutFilter] = useState(null);
+  const [gymFilter, setGymFilter] = useState(null);
   const outsideWorkoutAction = useDurableAction(state,update);
   const detailArtwork = useAvailableImage(state.profile.showExerciseImages !== false ? exerciseArt(detail?.exercise) : null);
   useEffect(() => {
@@ -19547,6 +19602,7 @@ export function Detail({
         setDetail={setDetail}
         onMoveCurrent={detail.onMoveCurrent}
         onRemoveCurrent={detail.onRemoveCurrent}
+        otherGymValues={detail.otherGymValues}
         onShowPreviousValues={detail.onShowPreviousValues}
         draftGuard={detail.draftGuard}
       />
@@ -19578,8 +19634,11 @@ export function Detail({
   const selectedSlotId = workoutFilter?.detail === detail ? workoutFilter.entryId : detail.exerciseSlotId;
   const selectedSlot = showWorkoutFilter ? slots.find(slot => slot.exercise.id === selectedSlotId) : null;
   const exercise = selectedSlot?.exercise || requestedExercise;
+  const showGymFilter = state.gymProfiles?.length > 1 && gymSpecificExercise(exercise);
+  const selectedGymId = gymFilter?.detail === detail ? gymFilter.id : detail.gymId || workoutGymId(state,state.activeWorkout);
+  const detailHistory = gymHistory(state,state.workouts,exercise,selectedGymId);
   const history = exerciseHistoryEntries(
-    state.workouts,
+    detailHistory,
     exercise.exerciseId,
     8,
     selectedSlot,
@@ -19594,7 +19653,7 @@ export function Detail({
   const loadRequirement = exerciseLoadRequirement(exercise);
   const supportsEstimatedOneRepMax =
     exerciseSupportsEstimatedOneRepMax(exercise);
-  const performance = exercisePerformance(state.workouts, exercise.exerciseId, {
+  const performance = exercisePerformance(detailHistory, exercise.exerciseId, {
     e1rmEligible: supportsEstimatedOneRepMax,
   });
   const e1rmHistory = performance.sessions
@@ -19624,7 +19683,7 @@ export function Detail({
             ? "No added weight"
             : "Not set yet";
   const showWorkoutTargets = !showWorkoutFilter || Boolean(selectedSlot);
-  const progression = sourceOnlyHistory || !showWorkoutTargets ? null : nextWorkoutAdvice(exercise, state.workouts, state.profile,state);
+  const progression = sourceOnlyHistory || !showWorkoutTargets || (showGymFilter && !selectedGymId) ? null : nextWorkoutAdvice(exercise, detailHistory, state.profile,state,selectedGymId);
   const detailIllustration = detailArtwork.source;
   return (
     <main ref={panelRef} className="screen detail-screen">
@@ -19635,6 +19694,12 @@ export function Detail({
         backLabel={detail.returnToPr?'Back to personal record':detail.returnToProgression?'Back to exercise progression':detail.returnToLogged?'Back to logged exercises':'Back'}
         closeLabel={`Close ${exerciseName(exercise)} details`}
       />
+      {showGymFilter && <label className="exercise-history-filter">Gym
+        <select value={selectedGymId || ''} onChange={event => setGymFilter({detail,id:event.target.value})}>
+          <option value="">All gyms</option>
+          {state.gymProfiles.map(gym => <option key={gym.id} value={gym.id}>{gym.name}</option>)}
+        </select>
+      </label>}
       {showWorkoutFilter && <label className="exercise-history-filter">
         Workout
         <select value={selectedSlot?.exercise.id || ''} onChange={event => setWorkoutFilter({
@@ -20576,7 +20641,7 @@ function ExerciseNoteEditor({ exercise, noteId, state, update, close }) {
   );
 }
 
-function ActiveExerciseOptions({ exercise, state, update, close, setDetail, onMoveCurrent, onRemoveCurrent, onShowPreviousValues, draftGuard }) {
+function ActiveExerciseOptions({ exercise, state, update, close, setDetail, onMoveCurrent, onRemoveCurrent, onShowPreviousValues, otherGymValues, draftGuard }) {
   const [error,setError]=useState(''),acting=useRef(false);
   const showPreviousOnClose = useRef(false);
   useLayoutEffect(() => {
@@ -20657,7 +20722,7 @@ function ActiveExerciseOptions({ exercise, state, update, close, setDetail, onMo
         {saveOptions.canUndo && <button type="button" className="list-row" onClick={() => changeReplacement('undo-save')}>Undo saved change</button>}
         <button type="button" className="list-row" onClick={() => changeReplacement('show')}>Show replacement details</button>
       </section>}
-      {isCurrent && onShowPreviousValues && <button type="button" className="list-row" onClick={() => {showPreviousOnClose.current = true; close();}}><span>Use previous values</span><NavigationChevron/></button>}
+      {isCurrent && onShowPreviousValues && <button type="button" className="list-row" onClick={() => {showPreviousOnClose.current = true; close();}}><span>{otherGymValues ? 'Use from other gym' : 'Use previous values'}</span><NavigationChevron/></button>}
       {supportsPerSideLogging(current) && (
         <button type="button" className="choice-row rook-menu-navigation" onClick={() => setDetail({sessionLoggingSetup:{sessionId:active.id,exerciseId:current.id,expectedExerciseId:current.exerciseId}})}>
           <span className="rook-menu-copy"><strong>Edit logging setup</strong>

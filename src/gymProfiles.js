@@ -159,6 +159,9 @@ export function updateGymProfile(state, id, { name, equipment, environment = nul
 export function setDefaultGymProfile(state, id) {
   const gym = (state.gymProfiles || []).find((item) => item.id === id);
   if (!gym) return { status: "missing" };
+  // Logs from before gym tracking belong to the original default even after a switch.
+  if (state.defaultGymProfileId && state.defaultGymProfileId !== gym.id)
+    state.profile.legacyGymProfileId ||= state.defaultGymProfileId;
   state.defaultGymProfileId = gym.id;
   state.profile.equipment = [...gym.equipment];
   state.profile.environment = gym.environment;
@@ -188,8 +191,21 @@ export function declaredEquipment(profile) {
   return profile?.equipment?.length ? profile.equipment : ["full gym"];
 }
 
+export function workoutGymId(state, workout) {
+  const change = workout?.adjustment || workout?.todayOnlyAdjustment || workout?.recoveredMove;
+  if (workout?.gymProfileId || change?.gymProfileId) return workout?.gymProfileId || change.gymProfileId;
+  if (change?.gymProfileMissing) return null;
+  return (workout?.completedAt && state?.profile?.legacyGymProfileId) || state?.defaultGymProfileId || null;
+}
+
+export function workoutGymSnapshot(state, workout) {
+  const id = workoutGymId(state, workout);
+  const gym = state.gymProfiles?.find(item => item.id === id);
+  return gym ? {gymProfileId: gym.id, gymProfileName: gym.name} : {};
+}
+
 export function effectiveGymContext(state, workout = state?.activeWorkout) {
-  const adjustment = workout?.adjustment || workout?.recoveredMove || (workout ? null : state?.todayAdaptation);
+  const adjustment = workout?.adjustment || workout?.todayOnlyAdjustment || workout?.recoveredMove || (workout ? null : state?.todayAdaptation);
   if (!adjustment?.temporaryEquipment?.length && workout?.temporaryPlanAdjustment?.equipment?.length) {
     return { id: null, name: 'Temporary plan equipment', profile: equipmentProfile(state.profile, workout.temporaryPlanAdjustment.equipment), todayOnly: true };
   }
@@ -202,7 +218,7 @@ export function effectiveGymContext(state, workout = state?.activeWorkout) {
       todayOnly: true,
     };
   }
-  const gym = defaultGymProfile(state);
+  const gym = state.gymProfiles?.find(item => item.id === workout?.gymProfileId) || defaultGymProfile(state);
   return {
     id: gym?.id || null,
     name: gym?.name || null,

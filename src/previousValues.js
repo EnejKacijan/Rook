@@ -1,4 +1,4 @@
-import {exerciseLoadRequirement,previousExercise} from './domain.js';
+import {exerciseLoadRequirement,previousExercise,gymHistory} from './domain.js';
 import {preparedExercise} from './workoutSessionStart.js';
 import {copyFreestylePrevious,freestylePreviousSets,previousWorkingSetValues,previousWorkingSetSource,previousValuesSetEligible,withPreviousWorkingSetValues} from './freestyleWorkout.js';
 import {loggingModeOf,unilateralSetReps,setTypeOf} from './advancedLogging.js';
@@ -46,7 +46,7 @@ export function previousValuesFutureChanges(state,identity,{protectedFields=[]}=
   const current=locate(state,identity);
   if(!previousValuesSetEligible(current))return [];
   const exercise=state.activeWorkout.exercises[state.activeWorkout.exerciseIndex];
-  const history=freestylePreviousSets(state,exercise),index=exercise.sets.findIndex(set=>set.id===identity.setId);
+  const history=freestylePreviousSets(state,exercise,identity.sourceGymId),index=exercise.sets.findIndex(set=>set.id===identity.setId);
   const changes=[];
   let ordinal=identity.ordinal;
   for(const set of exercise.sets.slice(index+1)){
@@ -82,8 +82,8 @@ export function preparePreviousValues(state,identity,{remaining=false,protectedF
   const before=locate(state,identity);
   if(!before)return {state,record:null};
   const exercise=state.activeWorkout.exercises[state.activeWorkout.exerciseIndex];
-  if(expectedHistory!==undefined&&expectedHistory!==JSON.stringify(freestylePreviousSets(state,exercise)))throw Error('Previous workout data changed. Review the values and try again.');
-  let next=copyFreestylePrevious(state,identity.exerciseId,identity.setId,identity.ordinal);
+  if(expectedHistory!==undefined&&expectedHistory!==JSON.stringify(freestylePreviousSets(state,exercise,identity.sourceGymId)))throw Error('Previous workout data changed. Review the values and try again.');
+  let next=copyFreestylePrevious(state,identity.exerciseId,identity.setId,identity.ordinal,identity.sourceGymId);
   if(next===state)return {state,record:null};
   let after=locate(next,identity);
   const currentChanged=!['weight','reps','rir','sides'].every(key=>equal(before[key]??null,after[key]??null));
@@ -165,7 +165,7 @@ export function prepareTodayReplacementValues(state, exercise, item) {
   const compound = item.kind === 'compound' || item.kind === 'power';
   const fallback = timed ? [item.durationRange?.[0] || 20,item.durationRange?.[1] || 40]
     : compound ? [6,10] : [10,15];
-  const previous = previousExercise(progressionHistoryForPhase(state.workouts,isDeloadWorkout(state.activeWorkout)||next.blockPrescription?.phase==='deload'),item.id);
+  const previous = previousExercise(progressionHistoryForPhase(gymHistory(state,state.workouts,next),isDeloadWorkout(state.activeWorkout)||next.blockPrescription?.phase==='deload'),item.id);
   const compatible = freestylePreviousSets(state,next).some(set => Object.keys(previousWorkingSetValues(next,set)).length);
   const historicalRange = compatible && Number.isInteger(previous?.repMin) && previous.repMin > 0 &&
     Number.isInteger(previous?.repMax) && previous.repMax >= previous.repMin;

@@ -1,3 +1,5 @@
+.adjust-today-sheet .adjust-chip-grid.gym-scope { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr); margin:16px 0 24px; }
+.adjust-today-sheet .gym-scope button { min-height:44px; height:auto; white-space:normal; padding:8px 4px; }
 /* Scoped to Different equipment: native radio sources and checkbox values. */
 .adjust-gym-picker .adjust-equipment-mode,
 .adjust-today-equipment-list .adjust-equipment-item {

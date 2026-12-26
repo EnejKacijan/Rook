@@ -1,5 +1,5 @@
 import { workoutPerformedDate } from './workoutDates.js';
-import { exerciseCatalog, exerciseName, exerciseMeasure, exerciseLoadRequirement, compatibleReplacementCandidates, isExerciseAllowed, isoDay,collectProgressionEvidence,progressionTargetsComparable } from './domain.js';
+import { gymHistory, gymSpecificExercise, exerciseCatalog, exerciseName, exerciseMeasure, exerciseLoadRequirement, compatibleReplacementCandidates, isExerciseAllowed, isoDay,collectProgressionEvidence,progressionTargetsComparable } from './domain.js';
 import {isDeloadWorkout} from './progressionHistory.js';
 import {trainingRestForDate,effectiveTrainingBlockWeek} from './trainingBlocks.js';
 import {nextWorkoutAdvice} from './nextWorkoutAdvice.js';
@@ -53,7 +53,12 @@ export function nextBlockReplacementChoices(state, exercise) {
 }
 function exerciseOutcome(state, block, day, exercise, workouts) {
   const appearances=workouts.filter(w=>!w.optionalSessionId && w.programDayId===day.id);
-  const comparable=appearances.filter(w=>!isDeloadWorkout(w) && !w.adjustment).flatMap(w=>{
+  // Next-block prescriptions target the default gym. A location change alone
+  // leaves the planned sets comparable, particularly for free weights.
+  const comparableSessions=gymHistory(state,appearances,exercise,state.defaultGymProfileId)
+    .filter(w=>!isDeloadWorkout(w) && (!w.adjustment ||
+      (w.adjustment.gymProfileId && w.adjustment.mode==='different-equipment' && w.adjustment.changes?.length===0)));
+  const comparable=comparableSessions.flatMap(w=>{
     const item=w.exercises?.find(e=>e.id===exercise.id && e.exerciseId===exercise.exerciseId);
     const sets=item?working(item):[];
     if(!sets.length || !sets.every(s=>s.completed && progressionComparableSet(s) && effectiveSetReps(item,s)!=null))return [];
@@ -65,7 +70,7 @@ function exerciseOutcome(state, block, day, exercise, workouts) {
   const cohort=latestObservation?evidence.observations.filter(item=>item.complete&&item.planned.length===latestObservation.planned.length&&
     item.positions===latestObservation.positions&&item.loadKinds===latestObservation.loadKinds&&
     progressionTargetsComparable(item.item,latest,item.blockContext,latestObservation.blockContext)).map(item=>item.workout):[];
-  const decision=cohort.length>=2?nextWorkoutAdvice(latest,appearances.filter(w=>!isDeloadWorkout(w)&&!w.adjustment),baseGym(state).profile,state):null;
+  const decision=cohort.length>=2?nextWorkoutAdvice(latest,comparableSessions,baseGym(state).profile,state,state.defaultGymProfileId):null;
   let status=cohort.length<2?'insufficient':'held',reason=cohort.length<2?'Not enough comparable sessions to recommend a change.':'Keep the exercise and continue the current progression.';
   if(decision?.type==='progress'){status='progressed';reason=decision.detail;}
   else if(decision?.type==='stalled' || decision?.title==='Review the load' || decision?.title==='Review the variation' || decision?.title==='Reduce the hold target slightly'){status='review';reason=decision.detail;}
@@ -183,7 +188,7 @@ export function applyNextBlock(state, proposal, choices={}, {now=Date.now(),pers
     if(!exercise)return {status:'stale',state,error:'An exercise changed. Review the next block again.'};
     if(change.kind==='load'){
       if(choice!=='recommendation')return {status:'invalid',state,error:'Review the working-load choice.'};
-      exercise.nextBlockStartingLoad={blockId:nextId,weight:change.to};
+      exercise.nextBlockStartingLoad={blockId:nextId,weight:change.to,...(gymSpecificExercise(exercise) && state.defaultGymProfileId ? {gymProfileId:state.defaultGymProfileId} : {})};
       exercise.sets=exercise.sets.map(set=>({...set,weight:change.to,completed:false,rir:null}));
     }else{
       const id=choice==='recommendation'?change.to:choice;

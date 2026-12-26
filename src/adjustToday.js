@@ -13,6 +13,7 @@ import {
   isoDay,
   calendarDate,
   weekKey,
+  currentWeekSchedule,
   plannedWorkoutForDate,
   restoreOccurrenceOverride,
   workoutAdjustmentForDate,
@@ -23,6 +24,7 @@ import { validateSupersetExercises } from "./supersets.js";
 import { combinedAdjustment } from './combinedWorkoutLifecycle.js';
 import { flexibleOccurrenceForDate } from './flexibleWeek.js';
 import { availableCustomExerciseItems } from './customExercises.js';
+import {needsDeloadChoice} from './deloadWeek.js';
 import {effectiveGymContext} from './gymProfiles.js';
 import {planEditorExerciseAllowed} from './exerciseEligibility.js';
 import {applyAdjustmentPrescription, validAdjustmentPrescription, cleanAdjustmentSupersets} from './adjustmentPrescription.js';
@@ -95,6 +97,7 @@ function replacementExercise(source, replacement) {
     completed: false,
     rir: null,
   }));
+  delete next.nextBlockStartingLoad;
   delete next.importedName;
   delete next.originalImportedName;
   delete next.importedExercise;
@@ -225,9 +228,10 @@ function adaptForEquipment(
   const occupiedIds = new Set(adjusted.exercises.map((item) => item.exerciseId));
   adjusted.exercises = adjusted.exercises.map((exercise) => {
     const catalog = exerciseCatalog[exercise.exerciseId];
+    const custom = !catalog && rankingContext.customItems?.find(item => item.id === exercise.exerciseId);
     const affected = affectedEntryIds
       ? affectedEntryIds.has(exercise.id)
-      : !catalog || !isExerciseAllowed(catalog, profile);
+      : custom ? !planEditorExerciseAllowed(custom, profile) : !catalog || !isExerciseAllowed(catalog, profile);
     if (!affected) return exercise;
     occupiedIds.delete(exercise.exerciseId);
     const replacement = selectReplacement(
@@ -325,32 +329,46 @@ export function buildTodayAdjustment(
   const unavailable = manualTodayEligibility(state, targetDate, planned);
   if (unavailable) return { status: 'unavailable', reason: unavailable };
   const original = clone(planned);
-
-  let adjusted = clone(original);
+  const existing = workoutAdjustmentForDate(state,targetDate,planned);
+  const changingGym = mode === ADJUST_TODAY_MODES.equipment && Boolean(gymProfileId);
+  const gymChanged = changingGym && gymProfileId !== effectiveGymContext(state, {adjustment:existing,temporaryPlanAdjustment:planned.temporaryPlanAdjustment}).id;
+  // Retain a manually prepared or shortened session when changing location.
+  // A second gym selection should re-evaluate the original equipment swaps.
+  const preservePreparation = existing && (existing.mode !== ADJUST_TODAY_MODES.equipment ||
+    existing.preservePreparation || existing.changes?.some(change => change.kind==='manual' || change.kind==='removed'));
+  const baseline = existing?.workout && (changingGym && preservePreparation ||
+    !changingGym && mode !== ADJUST_TODAY_MODES.equipment && existing.gymProfileId)
+    ? clone(existing.workout) : original;
+  let adjusted = clone(baseline);
   let unresolved = [];
-  let temporaryEquipment = null;
+  let temporaryEquipment = baseline !== original ? existing.temporaryEquipment : null;
+  if (mode !== ADJUST_TODAY_MODES.equipment && temporaryEquipment) {
+    gymProfileId = existing.gymProfileId;
+    gymProfileName = existing.gymProfileName;
+  }
   if (mode === ADJUST_TODAY_MODES.lessTime) {
     const target = Number(minutes);
     if (!Number.isInteger(target) || target < 15 || target > 180)
       return { status: 'invalid', reason: 'Enter a whole number from 15 to 180 minutes.' };
     if (target >= roundedEstimate(createWorkoutDurationEstimator(state, original).estimate()))
       return { status: "unchanged", reason: "This workout already fits within that time." };
-    adjusted = adaptForLessTime(state, original, target);
+    adjusted = adaptForLessTime(state, baseline, target);
   } else if (mode === ADJUST_TODAY_MODES.lowEnergy) {
-    adjusted = adaptForLowEnergy(original);
+    adjusted = adaptForLowEnergy(baseline);
   } else if (mode === ADJUST_TODAY_MODES.equipment) {
     temporaryEquipment = [...new Set(equipment || [])];
     if (!temporaryEquipment.length)
       return { status: "invalid", reason: "Choose the equipment available for this workout." };
     const temporaryProfile = normalizeEquipmentProfile(state.profile, temporaryEquipment);
     ({ adjusted, unresolved } = adaptForEquipment(
-      original,
+      baseline,
       temporaryProfile,
       null,
       manualReplacements,
       {
         preferences: state.substitutionPreferences,
         gymProfileId,
+        customItems: availableCustomExerciseItems(state),
       },
     ));
   } else if (mode === ADJUST_TODAY_MODES.unavailable) {
@@ -358,13 +376,13 @@ export function buildTodayAdjustment(
     if (!affected.size)
       return { status: "invalid", reason: "Choose at least one unavailable exercise." };
     ({ adjusted, unresolved } = adaptForEquipment(
-      original,
-      state.profile,
+      baseline,
+      temporaryEquipment ? normalizeEquipmentProfile(state.profile, temporaryEquipment) : state.profile,
       affected,
       manualReplacements,
       {
         preferences: state.substitutionPreferences,
-        gymProfileId: state.defaultGymProfileId,
+        gymProfileId: gymProfileId || state.defaultGymProfileId,
       },
     ));
   } else {
@@ -389,11 +407,11 @@ export function buildTodayAdjustment(
         mode === ADJUST_TODAY_MODES.lessTime ? Math.round(Number(minutes)) : null,
       temporaryEquipment,
       gymProfileId:
-        mode === ADJUST_TODAY_MODES.equipment && gymProfileId
+        temporaryEquipment && gymProfileId
           ? String(gymProfileId)
           : null,
       gymProfileName:
-        mode === ADJUST_TODAY_MODES.equipment && gymProfileName
+        temporaryEquipment && gymProfileName
           ? String(gymProfileName).trim().slice(0, 50)
           : null,
       baseProgramVersion: Number(state.program?.version || 1),
@@ -406,7 +424,9 @@ export function buildTodayAdjustment(
       workout: adjusted,
       changes,
       unresolved,
-      meaningful: changes.length > 0,
+      gymChanged,
+      ...(changingGym && preservePreparation ? {preservePreparation:true} : {}),
+      meaningful: gymChanged || changes.length > 0,
     },
   };
 }
@@ -445,7 +465,7 @@ function refreshEditedAdjustment(proposal, state, editedEntryId) {
     if (exercise && before && JSON.stringify(stableExerciseShape(before)) !== JSON.stringify(stableExerciseShape(exercise)))
       proposal.changes.push({kind:'manual',entryId,label:exerciseName(exercise),reason:'Targets edited before applying.'});
   }
-  proposal.meaningful = todayWorkoutFingerprint(proposal.originalWorkout) !== todayWorkoutFingerprint(proposal.workout);
+  proposal.meaningful = proposal.gymChanged || todayWorkoutFingerprint(proposal.originalWorkout) !== todayWorkoutFingerprint(proposal.workout);
   return proposal;
 }
 
@@ -524,13 +544,17 @@ export function resolveTodayAdjustment(
   next.workout.estimatedMinutes = createWorkoutDurationEstimator({profile, workouts:[]}, next.originalWorkout).estimate(next.workout);
   next.unresolved = next.unresolved.filter((item) => item.entryId !== entryId);
   next.changes = describeChanges(next.originalWorkout, next.workout, next.mode);
-  next.meaningful = next.changes.length > 0;
+  next.meaningful = next.gymChanged || next.changes.length > 0;
   return next;
 }
 
 export function todayAdjustmentConflict(state, proposal) {
   if (!proposal) return "workout-changed";
   if (state.activeWorkout || state.activeOptionalSession) return "workout-started";
+  if (proposal.gymProfileId) {
+    const gym = state.gymProfiles?.find(item => item.id === proposal.gymProfileId);
+    if (!gym || JSON.stringify(gym.equipment) !== JSON.stringify(proposal.temporaryEquipment)) return "workout-changed";
+  }
   const current = plannedWorkoutForDate(state, calendarDate(proposal.date));
   if (manualTodayEligibility(state, proposal.date, current)) return "workout-changed";
   if (!current || current.id !== proposal.programDayId) return "workout-changed";
@@ -557,7 +581,7 @@ function adjustedWorkoutIsValid(proposal, state) {
     if (
       !exercise?.id ||
       seenEntries.has(exercise.id) ||
-      proposal.mode!=='manual'&&seenExercises.has(exercise.exerciseId) ||
+      proposal.mode!=='manual' && seenExercises.has(exercise.exerciseId) && !(proposal.gymChanged && originalByEntry.get(exercise.id)?.exerciseId===exercise.exerciseId) ||
       !Array.isArray(exercise.sets) ||
       !exercise.sets.length ||
       exercise.sets.length > 20 ||
@@ -573,12 +597,47 @@ function adjustedWorkoutIsValid(proposal, state) {
       if(item&&!planEditorExerciseAllowed(item,effectiveGymContext(state,{adjustment:proposal}).profile))return false;
     }
     if (!exerciseCatalog[exercise.exerciseId] && original?.exerciseId !== exercise.exerciseId &&
-      !(proposal.mode==='manual'&&availableCustomExerciseItems(state).some(item=>item.id===exercise.exerciseId)))
+      !((proposal.mode==='manual' || proposal.gymChanged) && availableCustomExerciseItems(state).some(item=>item.id===exercise.exerciseId)))
       return false;
     seenEntries.add(exercise.id);
     seenExercises.add(exercise.exerciseId);
   }
   return validateSupersetExercises(exercises).length === 0;
+}
+
+export function remainingGymDates(state, today = isoDay()) {
+  const dates = new Set(currentWeekSchedule(state,today,{includeDuration:false}).map(item => item.scheduledDate));
+  return [...dates].filter(date => {
+    if (date < today || weekKey(date) !== weekKey(today)) return false;
+    const workout = plannedWorkoutForDate(state, date);
+    return workout && !manualTodayEligibility(state,date,workout) && !needsDeloadChoice(state,workout);
+  }).sort();
+}
+
+export function buildGymWeek(state, gymId) {
+  const gym = state.gymProfiles?.find(item => item.id === gymId);
+  if (!gym) return [];
+  return remainingGymDates(state).flatMap(date => {
+    const workout = plannedWorkoutForDate(state,date);
+    const change = workoutAdjustmentForDate(state,date,workout);
+    const current = effectiveGymContext(state,{adjustment:change,temporaryPlanAdjustment:workout.temporaryPlanAdjustment});
+    if (current.id === gymId) return [];
+    const result = buildTodayAdjustment(state, {date, mode:ADJUST_TODAY_MODES.equipment,
+      gymProfileId:gym.id, gymProfileName:gym.name, equipment:gym.equipment});
+    return result.proposal ? [result.proposal] : [];
+  });
+}
+
+export function applyGymWeek(state, proposals, appliedAt = Date.now()) {
+  const gymId = proposals[0]?.gymProfileId;
+  if (!gymId || !proposals.length || proposals.some(item => item.gymProfileId !== gymId || todayAdjustmentConflict(state,item)))
+    return {status:'conflict',state};
+  if (proposals.some(item => !item.meaningful || !adjustedWorkoutIsValid(item,state)))
+    return {status:'invalid',state};
+  // Validate the entire batch before copying the history or committing anything.
+  const next = clone(state);
+  for (const proposal of proposals) saveAdjustment(next,proposal,appliedAt);
+  return {status:'applied',state:next};
 }
 
 export function applyTodayAdjustment(state, proposal, appliedAt = Date.now()) {
@@ -587,6 +646,11 @@ export function applyTodayAdjustment(state, proposal, appliedAt = Date.now()) {
   if (!proposal.meaningful || !adjustedWorkoutIsValid(proposal,state))
     return { status: "invalid", reason: "invalid-adjustment", state };
   const next = clone(state);
+  saveAdjustment(next,proposal,appliedAt);
+  return { status: "applied", state: next };
+}
+
+function saveAdjustment(next,proposal,appliedAt) {
   const saved = {
     ...clone(proposal),
     id: uid("today-adjustment"),
@@ -604,7 +668,6 @@ export function applyTodayAdjustment(state, proposal, appliedAt = Date.now()) {
   } else {
     next.todayAdaptation = saved;
   }
-  return { status: "applied", state: next };
 }
 
 export function manualTodayEligibility(state,date=isoDay(),workout=plannedWorkoutForDate(state,calendarDate(date))) {

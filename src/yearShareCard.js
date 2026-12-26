@@ -73,7 +73,7 @@ export async function renderYearShareCard(stats, { units, colors = themeColors()
   ctx.textBaseline = 'alphabetic';
 
   ctx.fillStyle = colors.accentText; ctx.font = `750 30px ${font}`; tracked(ctx, '5px');
-  ctx.fillText('YOUR YEAR IN ROOK', pad, 150); tracked(ctx, '0px');
+  ctx.fillText(stats.preview ? 'YOUR YEAR SO FAR' : 'YOUR YEAR IN ROOK', pad, 150); tracked(ctx, '0px');
   ctx.fillStyle = colors.text; ctx.font = `800 290px ${font}`; tracked(ctx, '-14px');
   ctx.fillText(String(content.year), pad - 10, 400); tracked(ctx, '0px');
   ctx.fillStyle = colors.text; fitText(ctx, content.line, 650, 46, font, inner);

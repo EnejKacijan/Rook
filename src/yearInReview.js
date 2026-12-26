@@ -146,15 +146,16 @@ function weeksInYear(year) {
 }
 const blockDay = block => (block?.completedAt ? isoDay(new Date(block.completedAt)) : null);
 
-// Years whose review has unlocked: calendar years that ended before today's
-// local date and contain at least one completed session.
+// December is a live review. The same year becomes final at local New Year.
 export function yearReviewYears(state, today = isoDay()) {
-  const current = yearOf(today), years = new Set();
-  for (const workout of authoritativeWorkouts(state.workouts)) years.add(yearOf(workoutPerformedDate(workout)));
-  for (const session of completedActivities(state)) years.add(yearOf(activityDay(session)));
-  return [...years].filter(year => Number.isInteger(year) && year < current).sort((a, b) => b - a);
+  const years = new Set();
+  const include = day => { if (day && day <= today) years.add(yearOf(day)); };
+  for (const workout of authoritativeWorkouts(state.workouts)) include(workoutPerformedDate(workout));
+  for (const session of completedActivities(state)) include(activityDay(session));
+  return [...years].filter(year => yearReviewUnlocked(year, today)).sort((a, b) => b - a);
 }
-export const yearReviewUnlocked = (year, today = isoDay()) => Number.isInteger(year) && year < yearOf(today);
+export const yearReviewUnlocked = (year, today = isoDay()) => Number.isInteger(year) &&
+  (year < yearOf(today) || (year === yearOf(today) && today.slice(5) >= '12-15'));
 
 // Last year's totals for a neutral comparison with the user's own history.
 // Time is compared only when both years have a duration on every workout.
@@ -168,11 +169,13 @@ function previousYear(all, activities, year) {
     time: { totalSeconds: timed.reduce((a, b) => a + b, 0), counted: timed.length, of: workouts.length } };
 }
 
-export function yearInReview(state, year) {
-  const all = authoritativeWorkouts(state.workouts);
+export function yearInReview(state, year, today = null) {
+  const preview = year === yearOf(today);
+  const completed = authoritativeWorkouts(state.workouts);
+  const all = preview ? completed.filter(w => workoutPerformedDate(w) <= today) : completed;
   const workouts = all.filter(workout => yearOf(workoutPerformedDate(workout)) === year)
     .sort((a, b) => String(workoutPerformedDate(a)).localeCompare(String(workoutPerformedDate(b))) || new Date(a.startedAt || a.completedAt) - new Date(b.startedAt || b.completedAt));
-  const activities = completedActivities(state).filter(session => yearOf(activityDay(session)) === year);
+  const activities = completedActivities(state).filter(session => yearOf(activityDay(session)) === year && (!preview || activityDay(session) <= today));
   const days = new Set(workouts.map(workoutPerformedDate)), activityDays = new Set(activities.map(activityDay));
   const allDays = new Set([...days, ...activityDays]);
   const weeks = new Set([...allDays].map(day => weekKey(calendarDate(day))));
@@ -230,7 +233,7 @@ export function yearInReview(state, year) {
 
   const blockMap = new Map();
   for (const block of [...(state.completedTrainingBlocks || []), state.program?.trainingBlock].filter(Boolean))
-    if (block.completed !== false && blockDay(block) && yearOf(blockDay(block)) === year) blockMap.set(block.id, { id: block.id, name: block.name, totalWeeks: block.totalWeeks, completedAt: blockDay(block) });
+    if (block.completed !== false && blockDay(block) && yearOf(blockDay(block)) === year && (!preview || blockDay(block) <= today)) blockMap.set(block.id, { id: block.id, name: block.name, totalWeeks: block.totalWeeks, completedAt: blockDay(block) });
 
   const conditioning = activities.filter(isConditioning), otherActivities = activities.filter(session => !isConditioning(session));
   const activityTime = list => {
@@ -239,7 +242,7 @@ export function yearInReview(state, year) {
   };
 
   return {
-    previous: previousYear(all, completedActivities(state), year - 1),
+    preview, previous: preview ? null : previousYear(all, completedActivities(state), year - 1),
     year, workouts: workouts.length, trainingDays: allDays.size, strengthDays: days.size,
     firstDay: workouts[0] ? workoutPerformedDate(workouts[0]) : null, lastDay: workouts.at(-1) ? workoutPerformedDate(workouts.at(-1)) : null,
     activeWeeks: weeks.size, weeksInYear: weeksInYear(year), months, topMonth,

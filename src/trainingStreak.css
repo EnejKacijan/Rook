@@ -20,6 +20,14 @@
 .streak-counting-details .rook-disclosure > div { padding-top:8px; }
 @media (forced-colors:active) { .streak-week.is-counted { color:CanvasText;background:Canvas; } .streak-week.is-current { border-color:Highlight; } }
 
-.completion-streak { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:18px 0; padding:14px 16px; border:1px solid var(--rook-border); border-radius:16px; background:var(--rook-surface); }
-.completion-streak-label { color:var(--rook-secondary); font-size:.875rem; }
-.completion-streak strong { color:var(--rook-accent-text); font-variant-numeric:tabular-nums; }
+:is(.complete-screen, .optional-session-complete) .training-streak-card { margin: 8px 0; }
+.training-streak-card .training-streak-entry.list-row {
+  min-height: 48px; margin: 0; padding: 12px 0; border: 0; background: transparent; color: var(--rook-text);
+}
+.training-streak-entry.list-row strong { font-size: 14px; }
+.training-streak-entry > span:first-child { flex: 1; }
+.training-streak-entry > .training-streak-value {
+  flex-shrink: 0; color: var(--rook-secondary); font-size: 14px; line-height: 1.4;
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.training-streak-card .training-streak-entry:focus-visible { outline: 2px solid var(--rook-accent); outline-offset: 3px; }

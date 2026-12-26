@@ -6,7 +6,7 @@
     "licensed_third_party": 93,
     "rook_ai_generated": 706,
     "unknown": 11,
-    "rook_original": 27
+    "rook_original": 29
   },
   "exerciseReferenceSources": [
     {
@@ -33856,6 +33856,72 @@
       "codeSha256": "55b39112375bd11e601e731602342a02f16de34d516b5e0ccef66c8846b980ff",
       "lfCodeSha256": "55b39112375bd11e601e731602342a02f16de34d516b5e0ccef66c8846b980ff",
       "crlfCodeSha256": "1f54a182c116f5c36551c5fdc6b27d9a36a2c3fb75ec5731169820d37e35e0d6"
+    },
+    {
+      "assetId": "inline-missedworkoutpresentation-1",
+      "path": "src/missedWorkoutPresentation.jsx",
+      "selector": "inline_svg",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "inline_ui_renderer",
+      "provenanceType": "rook_original",
+      "creator": "ROOK JSX implementation",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": null,
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_inline_geometry",
+          "path": "src/missedWorkoutPresentation.jsx",
+          "line": 32,
+          "reviewedAt": "2026-12-26"
+        }
+      ],
+      "notes": [
+        "Clock on the missed workout reminder, drawn with a circle and a path."
+      ],
+      "sourceLine": 32,
+      "codeSha256": "402692f286d108bcdb90e1bdf6ddfc6fd5a784df6ca049763f80ad0130c07886",
+      "lfCodeSha256": "402692f286d108bcdb90e1bdf6ddfc6fd5a784df6ca049763f80ad0130c07886",
+      "crlfCodeSha256": "083d471bae09372591da89c05e31072ea3f86c0467e54a4567b609003ec9da19"
+    },
+    {
+      "assetId": "inline-outsideworkoutexerciseeditor-1",
+      "path": "src/OutsideWorkoutExerciseEditor.jsx",
+      "selector": "inline_svg",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "inline_ui_renderer",
+      "provenanceType": "rook_original",
+      "creator": "ROOK JSX implementation",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": null,
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_inline_geometry",
+          "path": "src/OutsideWorkoutExerciseEditor.jsx",
+          "line": 50,
+          "reviewedAt": "2026-12-26"
+        }
+      ],
+      "notes": [
+        "Single checkmark path for an exercise completed outside the app."
+      ],
+      "sourceLine": 50,
+      "codeSha256": "2571c2ce8e1d9becb47c59c8cfeecdb1fbc5d7d19e9a6047f87f448b59d5fa3c",
+      "lfCodeSha256": "2571c2ce8e1d9becb47c59c8cfeecdb1fbc5d7d19e9a6047f87f448b59d5fa3c",
+      "crlfCodeSha256": "2571c2ce8e1d9becb47c59c8cfeecdb1fbc5d7d19e9a6047f87f448b59d5fa3c"
     }
   ]
 }

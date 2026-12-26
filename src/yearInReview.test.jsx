@@ -51,10 +51,19 @@ describe('year boundary and local dates', () => {
     expect(yearInReview(s, 2026).workouts).toBe(0);
   });
 
-  it('unlocks a year only once the local date reaches January 1', () => {
+  it('unlocks the live review on December 15 and retains it in January', () => {
     const s = state([session('a', [2025, 6, 1], bench(60, 8)), session('b', [2026, 6, 1], bench(60, 8))]);
-    expect(yearReviewYears(s, '2026-12-31')).toEqual([2025]);
+    expect(yearReviewYears(s, '2026-12-14')).toEqual([2025]);
+    expect(yearReviewYears(s, '2026-12-15')).toEqual([2026, 2025]);
+    expect(yearReviewYears(s, '2026-12-31')).toEqual([2026, 2025]);
     expect(yearReviewYears(s, '2027-01-01')).toEqual([2026, 2025]);
+  });
+
+  it('updates the December preview through the last day and closes the year without losing sessions', () => {
+    const s = state([session('first', [2026, 12, 14], bench(60, 8)), session('last', [2026, 12, 31], bench(65, 8)), session('new', [2027, 1, 1], bench(70, 8))]);
+    expect(yearInReview(s, 2026, '2026-12-15')).toMatchObject({ preview: true, workouts: 1 });
+    expect(yearInReview(s, 2026, '2026-12-31')).toMatchObject({ preview: true, workouts: 2 });
+    expect(yearInReview(s, 2026, '2027-01-01')).toMatchObject({ preview: false, workouts: 2 });
   });
 
   it('counts a moved workout in the year it was performed', () => {
@@ -269,10 +278,11 @@ describe('story pages adapt to the data', () => {
     const pages = id => yearReviewPages(yearInReview(yearReviewDemoState(id), 2026)).map(page => page.kind);
     expect(pages('rich')).toEqual(['intro', 'workouts', 'rhythm', 'time', 'work', 'records', 'improvements', 'favorites', 'beyond', 'finale']);
     expect(pages('short')).toEqual(['intro', 'workouts', 'time', 'improvements', 'finale']);
-    expect(pages('mixed')).toHaveLength(10);
-    const mixed = yearInReview(yearReviewDemoState('mixed'), 2026);
+    const mixedState = yearReviewDemoState('mixed');
+    const mixed = yearInReview(mixedState, 2026);
+    expect(yearReviewPages(mixed)).toHaveLength(10);
     expect(mixed).toMatchObject({ workouts: 89, deloadWorkouts: 14, importedWorkouts: 3, time: { counted: 85, of: 89 } });
-    expect(yearReviewYears(yearReviewDemoState('mixed'), YEAR_REVIEW_DEMO_TODAY)).toEqual([2026, 2025]);
+    expect(yearReviewYears(mixedState, YEAR_REVIEW_DEMO_TODAY)).toEqual([2026, 2025]);
   });
 
   it('keeps every demo case a valid saved state', () => {
@@ -335,11 +345,23 @@ describe('entry points', () => {
   beforeEach(() => { try { localStorage.clear(); } catch { /* jsdom */ } });
   const s = () => yearReviewDemoState('short');
 
-  it('offers the Today card in January only, never during a workout', () => {
+  it('offers the Today card from December 15 through January, never during a workout', () => {
     expect(yearReviewCardYear(s(), '2027-01-02')).toBe(2026);
     expect(yearReviewCardYear(s(), '2027-02-01')).toBeNull();
-    expect(yearReviewCardYear(s(), '2026-12-31')).toBeNull();
+    expect(yearReviewCardYear(s(), '2026-12-14')).toBeNull();
+    expect(yearReviewCardYear(s(), '2026-12-15')).toBe(2026);
+    expect(yearReviewCardYear(s(), '2026-12-31')).toBe(2026);
     expect(yearReviewCardYear({ ...s(), activeWorkout: { id: 'live' } }, '2027-01-02')).toBeNull();
+  });
+
+  it('hides the preview independently of January and keeps it available in Progress', () => {
+    const value = s();
+    render(<YearReviewTodayCard state={value} today="2026-12-15" />);
+    expect(host.textContent).toContain('Your year so far');
+    click(button('NOT NOW'));
+    expect(yearReviewCardYear(value, '2026-12-31')).toBeNull();
+    expect(yearReviewYears(value, '2026-12-31')).toContain(2026);
+    expect(yearReviewCardYear(value, '2027-01-01')).toBe(2026);
   });
 
   it('remembers Not now without touching training data', () => {

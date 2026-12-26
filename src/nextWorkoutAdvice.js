@@ -1,4 +1,5 @@
-import { progressionFor } from './domain.js';
+import {workoutGymId} from './gymProfiles.js';
+import { progressionFor, gymHistory } from './domain.js';
 import { sessionFeedbackLabel } from './sessionFeedback.js';
 import {deloadRecommendation} from './deloadRecommendation.js';
 import {progressionHistory,isDeloadWorkout} from './progressionHistory.js';
@@ -8,7 +9,8 @@ import {exerciseInPlannedSlot, plannedExerciseSlot} from './workoutExerciseSlots
 // The rating describes the whole session, not an individual lift. It can
 // temper or contextualize a result-based suggestion, but never create a load
 // increase/decrease without that exercise's own comparable set evidence.
-export function nextWorkoutAdvice(exercise, history, profile, state=null) {
+export function nextWorkoutAdvice(exercise, history, profile, state=null, gymId = workoutGymId(state, state?.activeWorkout)) {
+  history = gymHistory(state, history, exercise, gymId);
   let advice = progressionFor(exercise, history, profile,state);
   if (!advice) return null;
   if(advice.title==='Planned deload') {

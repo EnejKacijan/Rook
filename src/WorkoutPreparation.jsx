@@ -23,7 +23,7 @@ export function WorkoutPreparation({state,update,close,back,Header,Editor,date,e
       reviewExerciseIds={exerciseEntryId ? [exerciseEntryId] : undefined}
       copyOverride={{eyebrow:isToday?'TODAY ONLY':'THIS WORKOUT ONLY',title:'Prepare your workout',body:'Edit exercises and targets before you start.',action:isToday?'SAVE FOR TODAY':'SAVE FOR THIS WORKOUT'}}
       source={{...state.program,importMetadata:undefined,name:draft.proposal.workout.name,days:[draft.proposal.workout]}}
-      profile={effectiveGymContext(state,{adjustment:draft.proposal}).profile} exerciseState={state} onSave={save} onCancel={back||close} saveError={error}
+      profile={effectiveGymContext(state,{adjustment:draft.proposal}).profile} exerciseState={draft.proposal?.gymProfileId ? {...state,preparationGymId:draft.proposal.gymProfileId} : state} onSave={save} onCancel={back||close} saveError={error}
       onRegisterCustomExercise={record=>update(current=>{registerCustomExerciseRecord(current,record);return current;})}
       onRememberExerciseAlias={(alias,id)=>update(current=>{rememberExerciseAlias(current,alias,id,{builtInCatalog:exerciseCatalog});return current;})}/ >}
   </main>;

@@ -1,6 +1,7 @@
 import {NavigationChevron} from './NavigationChevron.jsx';
 import React, { useMemo, useState } from 'react';
-import { exerciseMeasure, displayWeight, isoDay, isSessionAddedExercise } from './domain.js';
+import {workoutGymId} from './gymProfiles.js';
+import { gymSpecificExercise, exerciseMeasure, displayWeight, isoDay, isSessionAddedExercise } from './domain.js';
 import { startFreestyleWorkout, freestylePreviousSets, freestyleEffortLimit, previousValuesSetEligible, previousWorkingSetValues, previousWorkingSetSource } from './freestyleWorkout.js';
 import {PreviousValuesHelper} from './PreviousValuesHelper.jsx';
 import './freestyleWorkout.css';
@@ -43,13 +44,21 @@ export function FreestyleActions({ setDetail, hideAdd = false }) {
 }
 export function FreestylePrevious({ state, exercise, update, screenRef, controllerRef, Modal, Header, workoutName }) {
   const limit = useMemo(() => freestyleEffortLimit(state, exercise.exerciseId), [state.profile, exercise.exerciseId]);
-  const previous = freestylePreviousSets(state, exercise);
+  const gymId = workoutGymId(state, state.activeWorkout);
+  const local = freestylePreviousSets(state, exercise);
   const deload=isDeloadWorkout(state.activeWorkout)||exercise.blockPrescription?.phase==='deload';
   const hasDeloadHistory=state.workouts.some(workout=>isDeloadWorkout(workout)&&workout.exercises?.some(item=>item.exerciseId===exercise.exerciseId));
   const historyLabel=workoutName ? `Last in ${workoutName}` : deload?'Previous deload workout':hasDeloadHistory?'Previous normal workout':'Previous workout';
   const index = exercise.sets.findIndex(s => !s.completed);
   const ordinal = exercise.sets.slice(0,index).filter(set=>setTypeOf(set)==='standard'&&!set.segments?.length).length;
   const set = exercise.sets[index];
+  const gyms = gymSpecificExercise(exercise) && state.gymProfiles?.length > 1 && previousValuesSetEligible(set)
+    ? state.gymProfiles.filter(gym => {
+      const sets = gym.id === gymId ? local : freestylePreviousSets(state,exercise,gym.id);
+      return previousWorkingSetSource(exercise,sets,ordinal)?.set;
+    }) : [];
+  const fallback = gyms.length && !gyms.some(gym=>gym.id===gymId) ? gyms[0] : null;
+  const previous = fallback ? freestylePreviousSets(state, exercise, fallback.id) : local;
   const source=previousWorkingSetSource(exercise,previous,ordinal);
   const prior = source?.set;
   const values = previousWorkingSetValues(exercise,prior);
@@ -58,7 +67,7 @@ export function FreestylePrevious({ state, exercise, update, screenRef, controll
     s.sides ? `${s.sides.left?.reps ?? '—'} / ${s.sides.right?.reps ?? '—'} per side` : s.reps != null ? `${s.reps} ${exerciseMeasure(exercise) === 'seconds' ? 'sec' : 'reps'}` : null].filter(Boolean).join(' × ');
   return <div className="freestyle-previous">
     {limit != null && <p className="training-limit-note">Your training limit: keep at least {limit} RIR.</p>}
-    {canCopy && <PreviousValuesHelper key={`${state.profile.id}:${state.activeWorkout.id}:${exercise.id}:${exercise.exerciseId}:${set.id}`} state={state} update={update} exercise={exercise} set={set} prior={prior} index={index} ordinal={ordinal} formatValues={label} historyLabel={historyLabel} screenRef={screenRef} controllerRef={controllerRef} Modal={Modal} Header={Header}
-      autoOffer={state.activeWorkout.source === 'freestyle' || isSessionAddedExercise(exercise) || Boolean(exercise.replacementOfExerciseId)}/>}
+    {canCopy && <PreviousValuesHelper key={`${state.profile.id}:${state.activeWorkout.id}:${exercise.id}:${exercise.exerciseId}:${set.id}`} state={state} update={update} exercise={exercise} set={set} prior={prior} gyms={gyms} currentGymId={gymId} fallbackGymId={fallback?.id} index={index} ordinal={ordinal} formatValues={label} historyLabel={historyLabel} screenRef={screenRef} controllerRef={controllerRef} Modal={Modal} Header={Header}
+      autoOffer={Boolean(fallback) || state.activeWorkout.source === 'freestyle' || isSessionAddedExercise(exercise) || Boolean(exercise.replacementOfExerciseId)}/>}
   </div>;
 }

@@ -9,7 +9,7 @@ import {loggingModeOf} from './advancedLogging.js';
 import {previousWorkingSetValues,previousWorkingSetSource,freestylePreviousSets} from './freestyleWorkout.js';
 import {exerciseName,exerciseMeasure} from './domain.js';
 
-export function PreviousValuesHelper({state,update,exercise,set,prior,index,ordinal=index,formatValues,historyLabel='Previous workout',screenRef,controllerRef,autoOffer=false,Modal,Header}) {
+export function PreviousValuesHelper({state,update,exercise,set,prior:initialPrior,gyms=[],currentGymId,fallbackGymId,index,ordinal=index,formatValues,historyLabel='Previous workout',screenRef,controllerRef,autoOffer=false,Modal,Header}) {
   const {commit,latest}=useDurableAction(state,update);
   const [record,setRecord]=useState(null),[undoable,setUndoable]=useState(false),[error,setError]=useState(''),[draftEdited,setDraftEdited]=useState(false);
   const [expiring,setExpiring]=useState(false);
@@ -18,8 +18,14 @@ export function PreviousValuesHelper({state,update,exercise,set,prior,index,ordi
   const identity=previousValuesHintId(state,exercise);
   const [hint,setHint]=useState(()=>previousValuesHint(identity)),[manualOpen,setManualOpen]=useState(false),[manualHasDraft,setManualHasDraft]=useState(false);
   const consume=()=>setHint(updatePreviousValuesHint(identity,{dismissed:true}));
-  const reuseIdentity={sessionId:state.activeWorkout.id,exerciseId:exercise.id,catalogExerciseId:exercise.exerciseId,profileId:state.profile.id,loggingMode:loggingModeOf(exercise),setId:set.id,ordinal};
-  const history=freestylePreviousSets(state,exercise);
+  const [pickedGym, setPickedGym] = useState(null);
+  const sourceGym = gyms.find(gym => gym.id === (pickedGym || fallbackGymId || currentGymId));
+  const otherGym = Boolean(sourceGym && sourceGym.id !== currentGymId);
+  const hasAlternative = gyms.some(gym => gym.id !== currentGymId);
+  const reuseIdentity={sourceGymId:sourceGym?.id,sessionId:state.activeWorkout.id,exerciseId:exercise.id,catalogExerciseId:exercise.exerciseId,profileId:state.profile.id,loggingMode:loggingModeOf(exercise),setId:set.id,ordinal};
+  const history=freestylePreviousSets(state,exercise,sourceGym?.id);
+  const prior=sourceGym ? previousWorkingSetSource(exercise, history, ordinal)?.set : initialPrior;
+  if (sourceGym) historyLabel = otherGym ? `From ${sourceGym.name}` : `${historyLabel} · ${sourceGym.name}`;
   const expectedHistory=JSON.stringify(history);
   const currentMatches=!draftEdited&&previousValuesMatch(set,prior,exercise);
   const futureChanges=previousValuesFutureChanges(state,reuseIdentity);
@@ -56,9 +62,10 @@ export function PreviousValuesHelper({state,update,exercise,set,prior,index,ordi
     input.dispatchEvent(new CustomEvent('rook-restore-draft',{detail:{snapshot:saved?.snapshot}}));
   }));
   const expire=()=>{undoAllowed.current=false;liveRecord.current=null;setUndoable(false);setRecord(null);setExpiring(false);};
-  useImperativeHandle(controllerRef,()=>({identity:JSON.stringify([identity,set.id,index,loggingModeOf(exercise)]),available:()=>!matches||snapshot().some(entry=>entry.snapshot?.draft!=null),open:()=>{
+  useImperativeHandle(controllerRef,()=>({identity:JSON.stringify([identity,set.id,index,loggingModeOf(exercise)]),hasAlternative,available:()=>hasAlternative||!matches||snapshot().some(entry=>entry.snapshot?.draft!=null),open:()=>{
     const hasDraft=snapshot().some(entry=>entry.snapshot?.draft!=null);
-    if(matches&&!hasDraft)return false;
+    if(matches&&!hasDraft&&!hasAlternative)return false;
+    if (hasAlternative) setPickedGym(gyms.find(gym => gym.id !== currentGymId)?.id);
     expire();manualTrigger.current=screenRef.current?.querySelector('.exercise-options-button');setError('');setManualHasDraft(hasDraft);setManualOpen(true);return true;
   }}));
   useEffect(()=>setDraftEdited(false),[set]);
@@ -148,10 +155,10 @@ export function PreviousValuesHelper({state,update,exercise,set,prior,index,ordi
   const appliedCount=record?Number(record.patch.length>0)+(record.future?.length||0):0;
   const source=<span className="previous-values-source"><small>{copyCount>1?historyLabel:`${historyLabel} · set ${sourceOrdinal+1}`}</small><strong>{copyCount>1?`Set ${sourceOrdinal+1} · `:''}{label}</strong></span>;
   const useButton=(manual=false,dismissManual)=><button type="button" className={manual?'button primary previous-values-apply':'freestyle-copy'} data-workout-replaces={scope} disabled={matches&&!(manual&&manualHasDraft)}
-    onPointerDown={event=>{pendingDrafts.current={drafts:snapshot(),protectedFields:futureDraftFields()};if(!manual)event.preventDefault();}} onPointerCancel={()=>{pendingDrafts.current=null;}} onKeyDown={()=>{pendingDrafts.current={drafts:snapshot(),protectedFields:futureDraftFields()};}}
+    onPointerDown={event=>{pendingDrafts.current={drafts:snapshot(),protectedFields:futureDraftFields()};}} onMouseDown={event=>{if(!manual)event.preventDefault();}} onPointerCancel={()=>{pendingDrafts.current=null;}} onKeyDown={()=>{pendingDrafts.current={drafts:snapshot(),protectedFields:futureDraftFields()};}}
     onClick={()=>{if(apply()&&manual)dismissManual();}}>Use for {Math.max(1,copyCount)} {copyCount>1?'sets':'set'}</button>;
   return <div ref={helper} className="freestyle-copy-helper">
-    {showOffer&&<div className="previous-values-offer">{source}{useButton()}<button type="button" className="previous-values-hide" aria-label="Hide previous values for this exercise" data-workout-options onPointerDown={event=>event.preventDefault()} onClick={consume}>×</button></div>}
+    {showOffer&&<div className="previous-values-offer">{source}{useButton()}<button type="button" className="previous-values-hide" aria-label="Hide previous values for this exercise" data-workout-options onMouseDown={event=>event.preventDefault()} onClick={consume}>×</button></div>}
     {record&&undoable&&<Snackbar message={record.future?.length?`Previous values added to ${appliedCount} ${appliedCount===1?'set':'sets'}`:'Previous values applied'} onUndo={undo} undoScope={scope} autoDismiss={expiring} className="previous-values-undo" onDismiss={expire} onPause={()=>lifetime.current?.pause('interaction')} onResume={()=>lifetime.current?.resume('interaction')}/>}
     {error&&!manualOpen&&<p className="freestyle-copy-error" role="alert">{error}</p>}
     {manualOpen&&Modal&&Header&&createPortal(<Modal close={()=>setManualOpen(false)} backgroundRef={screenRef} returnFocusRef={manualTrigger}>
@@ -159,7 +166,13 @@ export function PreviousValuesHelper({state,update,exercise,set,prior,index,ordi
         <Header title="Previous values" onClose={requestClose}/>
         <h1 id="previous-values-title">Use previous values</h1>
         <p>{exerciseName(exercise)} · Set {index+1}</p>
+        {gyms.length > 1 && <label className="exercise-history-filter">Use values from
+          <select value={sourceGym?.id} onChange={event => { setPickedGym(event.target.value); setError(''); }}>
+            {gyms.map(gym => <option key={gym.id} value={gym.id}>{gym.name}</option>)}
+          </select>
+        </label>}
         <div className="previous-values-source-card">{source}</div>
+        {otherGym && <p>Machine loads can differ between gyms. Check the weight before using it.</p>}
         <section className="previous-values-current"><h2>Current set {index+1}</h2>{inputs().filter(input=>fields.includes(input.closest('[data-workout-field]').dataset.workoutField)).map(input=>{
           const field=input.closest('[data-workout-field]').dataset.workoutField;
           return <div key={field}><span>{field==='weight'?state.profile.units:field==='reps'?(exerciseMeasure(exercise)==='seconds'?'Seconds':'Reps'):field==='sides.left'?'Left reps':'Right reps'}</span><strong>{input.value||'Not entered'}</strong></div>;

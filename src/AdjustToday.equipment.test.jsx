@@ -5,6 +5,9 @@ import { readFileSync } from 'node:fs';
 import { AdjustTodaySheet, ModalLayer } from './App.jsx';
 import * as domain from './domain.js';
 import { hasMeaningfulEquipmentChange, todayEquipmentContext, toggleTodayEquipment } from './todayEquipmentSelection.js';
+import { buildGymWeek, applyGymWeek } from './adjustToday.js';
+import { preparePreviousValues, undoPreviousValues } from './previousValues.js';
+import { selectProgressionRows } from './progressionOverview.js';
 import { useAnimationClock } from './testAnimationClock.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -54,6 +57,75 @@ function mount(s = fixture(), modal = false) {
   click([...host.querySelectorAll('.choice-row')].find(b => b.textContent.includes('Different equipment')));
 }
 const review = async () => { click(button('REVIEW CHANGES')); await act(async () => { await vi.advanceTimersByTimeAsync(1000); }); };
+
+it('applies the same-equipment gym once for the remaining dates and keeps the default for next week', async () => {
+  const s = fixture();
+  s.gymProfiles[1].equipment = ['full gym'];
+  mount(s);
+  check('Home');
+  click(button('Rest of this week'));
+  await review();
+  expect(host.textContent).toContain('Review gym change');
+  click(button('APPLY GYM CHANGE'));
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(current.defaultGymProfileId).toBe('main');
+  for (const date of ['2026-10-12','2026-10-15','2026-10-19']) {
+    const day = domain.adaptedTemplateForToday(current,domain.calendarDate(date));
+    expect(day.todayOnlyAdjustment?.gymProfileId).toBe(date==='2026-10-19' ? undefined : 'home');
+  }
+});
+
+it('only changes unstarted workouts and allows returning one of them to the default gym', () => {
+  const s = fixture();
+  s.gymProfiles[1].equipment=['full gym'];
+  const first = applyGymWeek(s,buildGymWeek(s,'home')).state;
+  const back = buildGymWeek(first,'main');
+  expect(back.map(item=>item.date)).toEqual(['2026-10-12','2026-10-15']);
+  const reverted=applyGymWeek(first,[back[1]]).state;
+  expect(domain.adaptedTemplateForToday(reverted).todayOnlyAdjustment.gymProfileId).toBe('home');
+  expect(domain.adaptedTemplateForToday(reverted,domain.calendarDate('2026-10-15')).todayOnlyAdjustment.gymProfileId).toBe('main');
+  vi.setSystemTime(new Date('2026-10-13T12:00:00'));
+  expect(buildGymWeek(reverted,'home').map(item=>item.date)).toEqual(['2026-10-15']);
+});
+
+it('does not partially apply a week when the reviewed equipment changes', () => {
+  const s = fixture();
+  const changes = buildGymWeek(s,'home');
+  expect(changes).toHaveLength(2);
+  s.gymProfiles[1].equipment = ['full gym'];
+  expect(applyGymWeek(s,changes)).toMatchObject({status:'conflict',state:s});
+});
+
+it('keeps machine and cable history local, shares barbells and only imports other weights on demand', () => {
+  const s = fixture();
+  s.gymProfiles[1].equipment = ['full gym'];
+  const day = s.program.days[0];
+  const log = (gymProfileId,weight,date) => {
+    const w=domain.startWorkout({...s,selectedDate:date}, day, Date.parse(date+'T12:00:00'));
+    Object.assign(w,{gymProfileId,completedAt:date+'T13:00:00Z',status:'completed'});
+    for (const e of w.exercises) for (const set of e.sets) Object.assign(set,{completed:true,weight,reps:9,rir:2});
+    s.workouts.push(w);
+  };
+  log('main',50,'2026-09-28');
+  const changed=applyGymWeek(s,buildGymWeek(s,'home')).state;
+  const today=domain.adaptedTemplateForToday(changed);
+  const active=domain.startWorkout(changed,today);
+  expect(active.gymProfileId).toBe('home');
+  expect(active.exercises[0].sets[0].weight).toBe(50);
+  for(const index of [2,3]) expect(active.exercises[index].sets[0].weight).not.toBe(50);
+  changed.activeWorkout=active;
+  active.exerciseIndex=2;
+  const e=active.exercises[2];
+  const copied=preparePreviousValues(changed,{sessionId:active.id,exerciseId:e.id,setId:e.sets[0].id,ordinal:0,sourceGymId:'main'},{remaining:true});
+  expect(copied.state.activeWorkout.exercises[2].sets.map(set=>set.weight)).toEqual([50,50,50]);
+  expect(undoPreviousValues(copied.state,copied.record).activeWorkout).toEqual(active);
+  log('home',30,'2026-10-05');
+  expect(domain.startWorkout(s,day).exercises[2].sets[0].weight).toBe(50);
+  expect(domain.startWorkout(s,today).exercises[2].sets[0].weight).toBe(30);
+  const rows=selectProgressionRows(s).filter(row=>row.exercise.exerciseId===e.exerciseId && row.slot?.day.id===day.id);
+  expect(rows).toHaveLength(2);
+  expect(new Set(rows.map(row=>row.gym?.id))).toEqual(new Set(['main','home']));
+});
 
 it('initial effective saved gym is a radio selection and no-op review is disabled', () => {
   mount(); expect(input('Main Gym').type).toBe('radio'); expect(input('Main Gym').checked).toBe(true);
@@ -156,10 +228,11 @@ it('keeps one exercise and retries the same removal after a failed save',async()
   save.mockReturnValueOnce(false);click(button('USE THIS WORKOUT'));expect(close).not.toHaveBeenCalled();expect(update).not.toHaveBeenCalled();expect(current.program).toEqual(original.program);
   click(button('TRY AGAIN'));expect(close).toHaveBeenCalledOnce();expect(current.todayAdaptation.workout.exercises).toHaveLength(1);expect(current.program).toEqual(original.program);
 });
-it('different equipment that already fits the workout produces a truthful non-applicable review', async () => {
+it('a saved gym is applicable even if the exercises already fit', async () => {
   const s = fixture(); s.program.days[0].exercises = s.program.days[0].exercises.filter(e => ['barbell-bench-press','barbell-row','cable-fly','lateral-raise'].includes(e.exerciseId));
-  mount(s); check('Home'); await review(); expect(host.textContent).toContain('No workout changes needed.');
-  expect(button('USE THIS WORKOUT')).toBeUndefined();click(button('DONE'));expect(close).toHaveBeenCalledOnce();expect(update).not.toHaveBeenCalled();
+  mount(s); check('Home'); await review(); expect(host.textContent).toContain('Exercises and targets stay the same.');
+  click(button('APPLY GYM CHANGE')); expect(close).toHaveBeenCalledOnce();
+  expect(current.todayAdaptation.gymProfileId).toBe('home');
 });
 it('a failed durable save keeps the original state and offers the existing explicit retry', async () => {
   mount(); check('Home'); await review(); save.mockReturnValueOnce(false); click(button('USE THIS WORKOUT'));

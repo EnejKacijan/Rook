@@ -65,6 +65,17 @@ it.each([['planned',false],['planned',true],['freestyle',false],['freestyle',tru
   expect(current.workouts[0].exercises[1].sets[0].reps).toBe(13);
   expect(current.activeWorkout).toBeNull();
 });
+it.each([true,false])('opens the weekly streak details from the finish summary (partial %s)',partial=>{
+  mount(fixture('planned',partial));
+  finish(partial);
+  const row=host.querySelector('button.training-streak-entry');
+  expect(row.getAttribute('aria-label')).toBe('Weekly streak: 1 week. View details');
+  expect(row.querySelector('.rook-navigation-chevron')).not.toBeNull();
+  act(()=>row.click());
+  expect(document.querySelector('.training-streak-detail h1').textContent).toBe('Your weekly streak');
+  expect(document.querySelectorAll('.training-streak-detail .streak-week')).toHaveLength(6);
+  expect(saveState).toHaveBeenCalledOnce();
+});
 it('last raw numeric edit is committed before finish and restored as the pending value',()=>{
   mount(fixture('planned',true));
   const input=host.querySelector('.exercise-detail input[data-workout-draft]')||host.querySelector('input[data-workout-draft]');

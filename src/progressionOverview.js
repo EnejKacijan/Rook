@@ -1,4 +1,5 @@
-import {workoutPerformedDate,workoutSetSummary} from './domain.js';
+import {workoutGymId} from './gymProfiles.js';
+import {workoutPerformedDate,workoutSetSummary,gymSpecificExercise} from './domain.js';
 import {nextWorkoutAdvice} from './nextWorkoutAdvice.js';
 import {isDeloadWorkout} from './progressionHistory.js';
 import {plannedSlotsForExercise} from './workoutExerciseSlots.js';
@@ -22,14 +23,23 @@ function priority(result) {
 // The advice list can show several prescriptions for a catalog exercise.
 // The exercise library and record views still group by the catalog ID.
 export function selectProgressionRows(state,completedWorkouts=completedProgressWorkouts(state.workouts)) {
-  const latest=[],seenLogged=new Set();
+  const latest=[],seenLogged=new Set(), gymTargets=new Map();
   for(const workout of [...completedWorkouts].reverse())
     if(!isDeloadWorkout(workout))
-    for(const exercise of workout.exercises)
-      if(!seenLogged.has(exercise.exerciseId)&&exercise.sets.some(set=>set.completed)){
+    for(const exercise of workout.exercises) {
+      if (!exercise.sets.some(set=>set.completed)) continue;
+      if (!seenLogged.has(exercise.exerciseId)) {
         seenLogged.add(exercise.exerciseId);
         latest.push(exercise);
       }
+      if (state.gymProfiles?.length > 1 && gymSpecificExercise(exercise)) {
+        const gym = state.gymProfiles.find(item => item.id === workoutGymId(state,workout));
+        if (!gym) continue;
+        if (!gymTargets.has(exercise.exerciseId)) gymTargets.set(exercise.exerciseId,new Map());
+        const sources = gymTargets.get(exercise.exerciseId);
+        if (!sources.has(gym.id)) sources.set(gym.id,{gym,exercise});
+      }
+    }
   const planned=[],seenPlanned=new Set();
   for(const day of state.program?.days||[])
     for(const exercise of day.exercises||[])
@@ -47,7 +57,11 @@ export function selectProgressionRows(state,completedWorkouts=completedProgressW
     const slots = plannedSlotsForExercise(state.program, exercise.exerciseId);
     return slots.length > 1 ? slots.map(slot => ({exercise:slot.exercise, slot, slots})) : [{exercise}];
   });
-  return targets.map(target => ({...target,result:nextWorkoutAdvice(target.exercise,state.workouts,state.profile,state)}))
+  return targets.flatMap(target => {
+    const gyms = gymTargets.get(target.exercise.exerciseId);
+    if (!gyms) return [target];
+    return [...gyms.values()].map(({gym,exercise})=>({...target,gym,exercise:target.slot?.exercise || exercise}));
+  }).map(target => ({...target,result:nextWorkoutAdvice(target.exercise,state.workouts,state.profile,state,target.gym?.id || state.defaultGymProfileId)}))
     .filter(item=>item.result)
     .sort((left,right)=>priority(left.result)-priority(right.result));
 }
@@ -56,7 +70,7 @@ export function progressionSummary(rows=[]) {
   const repeatLoad=rows.filter(({result})=>result.title==='Repeat this load').length;
   const repeatConfirm=rows.filter(({result})=>result.title==='Repeat to confirm').length;
   const other=rows.length-repeatLoad-repeatConfirm;
-  const noun = rows.some(row => row.slot) ? 'workout target' : 'exercise';
+  const noun = rows.some(row => row.slot || row.gym) ? 'workout target' : 'exercise';
   const parts=[
     repeatLoad&&`Repeat this load: ${repeatLoad}`,
     repeatConfirm&&`Repeat to confirm: ${repeatConfirm}`,
