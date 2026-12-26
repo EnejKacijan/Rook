@@ -68,6 +68,7 @@
     "qa:training-blocks": "node scripts/training-blocks-qa.mjs",
     "qa:training-priorities": "node scripts/training-priorities-qa.mjs",
     "qa:block-review": "node scripts/block-review-qa.mjs",
+    "qa:year-review-motion": "node scripts/year-review-motion-qa.mjs",
     "qa:history-correction": "node scripts/history-correction-qa.mjs",
     "qa:performance-insights": "node scripts/performance-insights-qa.mjs",
     "qa:workout-photo-timeline": "node scripts/workout-photo-timeline-qa.mjs",
