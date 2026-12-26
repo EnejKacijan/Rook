@@ -376,9 +376,59 @@ describe('entry points', () => {
     expect(JSON.stringify(value)).toBe(before);
   });
 
-  it('lists every unlocked year on Progress', () => {
-    render(<YearReviewProgressEntry state={yearReviewDemoState('rich')} open={() => {}} today="2027-03-10" />);
-    expect([...host.querySelectorAll('.year-review-entry-row strong')].map(item => item.textContent)).toEqual(['Your year in Rook · 2026', 'Your year in Rook · 2025']);
+  it('features the latest year and opens each story from Progress', () => {
+    const opened = [];
+    render(<YearReviewProgressEntry state={yearReviewDemoState('rich')} open={year => opened.push(year)} today="2027-03-10" />);
+    expect([...host.querySelectorAll('button strong')].map(item => item.textContent)).toEqual(['2026', '2025']);
+    expect(host.querySelector('.year-cover-count').textContent).toMatch(/^\d+ training days$/);
+    const [latest, previous] = host.querySelectorAll('.year-review-entry-row');
+    expect(previous.getAttribute('aria-label')).toBe('2025, 48 training days. View story');
+    click(latest);
+    click(previous);
+    expect(opened).toEqual([2026, 2025]);
+  });
+
+  it('shows monthly training days, including leap day and conditioning, and excludes future days', () => {
+    const s = state([session('am', [2024,2,29,9], bench(40,8)), session('pm', [2024,2,29,18], bench(45,8)),
+      session('future', [2024,12,31], bench(50,8))], {
+        optionalSessions:[{id:'bike',kind:'Conditioning',status:'completed',completedAt:'2024-12-03T12:00:00Z'}],
+      });
+    render(<YearReviewProgressEntry state={s} today="2024-12-15" />);
+    const months = [...host.querySelectorAll('.year-cover-months > span')];
+    expect(months).toHaveLength(12);
+    expect(months.filter(bar => bar.hasAttribute('data-empty'))).toHaveLength(10);
+    expect(months.map(bar => bar.style.getPropertyValue('--activity'))).toEqual(Array.from({length:12}, (_, i) =>
+      i === 1 || i === 11 ? '1' : '0'));
+    expect(host.querySelector('.year-cover-count').textContent).toBe('2 training days so far');
+    expect(host.querySelector('.year-review-entry-row').getAttribute('aria-label')).toBe('2024, 2 training days so far. View story');
+    expect(host.querySelectorAll('.year-review-entry-row')).toHaveLength(1);
+  });
+
+  it('uses the same monthly scale for the current review and older years', () => {
+    const value = state([session('first', [2025,1,1], bench(40,8)), session('second', [2025,1,2], bench(45,8)),
+      session('third', [2025,2,1], bench(50,8)), session('recent', [2026,1,1], bench(55,8))]);
+    render(<YearReviewProgressEntry state={value} today="2026-12-15" />);
+    const graphs = [...host.querySelectorAll('.year-cover-months')];
+    expect(graphs).toHaveLength(2);
+    const values = graphs.map(graph => [...graph.children].map(bar => Number(bar.style.getPropertyValue('--activity'))));
+    expect(values[0]).toEqual([0.5, ...Array(11).fill(0)]);
+    expect(values[1]).toEqual([1, 0.5, ...Array(10).fill(0)]);
+    expect([...host.querySelectorAll('.year-cover-count')].map(e => e.textContent))
+      .toEqual(['1 training day so far', '3 training days']);
+  });
+
+  it('shows a single day as a preview, then finalizes the same year at New Year', () => {
+    const value = state([session('only', [2026,12,16,10], bench(40,8))]);
+    render(<YearReviewProgressEntry state={value} today="2026-12-31" />);
+    expect(host.querySelector('.year-cover-count').textContent).toBe('1 training day so far');
+    render(<YearReviewProgressEntry state={value} today="2027-01-01" />);
+    expect(host.querySelector('.year-review-entry-row').getAttribute('aria-label')).toBe('2026, 1 training day. View story');
+    expect(host.querySelectorAll('button')).toHaveLength(1);
+  });
+
+  it('does not show an empty cover or unlock a year early', () => {
+    render(<YearReviewProgressEntry state={s()} today="2026-12-14" />);
+    expect(host.querySelector('.year-review-entry')).toBeNull();
   });
 });
 

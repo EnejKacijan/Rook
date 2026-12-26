@@ -1,0 +1,62 @@
+.year-review-entry { padding-bottom:18px; }
+:root .year-review-entry > .eyebrow { margin:0 0 12px; color:var(--rook-secondary); font-size:.6875rem; }
+.year-review-list {
+  container-type:inline-size;
+  background:var(--rook-surface);
+  border:1px solid var(--rook-border);
+  border-radius:16px;
+}
+:root[data-appearance="dark"] .year-review-list {
+  background:color-mix(in srgb, var(--rook-surface) 96%, var(--rook-text));
+  border-color:color-mix(in srgb, var(--rook-border) 90%, var(--rook-text));
+}
+.year-review-list > button.year-review-entry-row {
+  position:relative;
+  display:flex;
+  align-items:center;
+  gap:clamp(8px, calc(10cqi - 22px), 12px);
+  width:100%;
+  min-height:64px;
+  padding:10px 16px;
+  text-align:left;
+  color:var(--rook-text);
+  border:0;
+}
+.year-review-entry-row + .year-review-entry-row::before {
+  content:"";
+  position:absolute;
+  inset:0 16px auto;
+  border-top:1px solid var(--rook-border);
+}
+.year-cover-copy { display:grid; gap:3px; min-width:0; overflow-wrap:anywhere; }
+.year-cover-copy strong { font-size:1.25rem; line-height:1.15; letter-spacing:-.025em; font-weight:600; }
+.year-cover-count { color:var(--rook-secondary); font-size:.8125rem; line-height:1.35; }
+.year-review-entry-row .rook-navigation-chevron { width:16px; height:16px; color:var(--rook-accent-text); }
+.year-cover-months {
+  margin-left:auto;
+  flex:0 0 clamp(72px,28cqi,106px);
+  height:24px;
+  display:grid;
+  grid-template-columns:repeat(12,minmax(0,1fr));
+  align-items:end;
+  gap:3px;
+}
+.year-cover-months > span {
+  height:calc(6px + (100% - 6px) * var(--activity));
+  background:color-mix(in srgb, var(--rook-accent-text) 86%, var(--rook-surface));
+  border-radius:2px;
+}
+.year-cover-months > [data-empty] {
+  background:color-mix(in srgb, var(--rook-secondary) 30%, var(--rook-surface));
+}
+@container (max-width:305px) {
+  .year-cover-months { gap:2px; flex-basis:72px; }
+}
+@container (max-width:16rem) {
+  .year-cover-months { display:none; }
+  .year-review-entry-row .rook-navigation-chevron { margin-left:auto; }
+}
+@media (forced-colors:active) {
+  .year-cover-months > span { background:ButtonText; }
+  .year-cover-months > [data-empty] { background:GrayText; }
+}

@@ -165,9 +165,6 @@
 .year-review-card-actions .text-button { min-height: 44px; padding: 8px 4px; font-weight: 750; letter-spacing: .08em; font-size: .75rem; }
 .year-review-card-actions .text-button.is-quiet { color: var(--rook-secondary); }
 .year-review-card-mark { position: absolute; right: -6px; top: -18px; color: color-mix(in srgb, var(--rook-accent-text) 12%, transparent); font-size: 5.5rem; font-weight: 800; letter-spacing: -.06em; line-height: 1; pointer-events: none; }
-.year-review-entry { margin-top: 28px; }
-.year-review-entry > .eyebrow { margin: 0 0 4px; }
-.year-review-entry-row small { display: block; margin-top: 3px; color: var(--rook-secondary); font-size: .8125rem; }
 
 @media (prefers-reduced-motion: reduce) {
   .year-track, .year-parallax, .year-progress button > i::after, .year-month-bar > i, .year-focus li > i > b, .year-gain > i, .year-clock i,

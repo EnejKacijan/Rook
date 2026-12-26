@@ -570,14 +570,4 @@ export function YearReviewTodayCard({ state, open, today = isoDay() }) {
     <span className="year-review-card-mark" aria-hidden="true">{year}</span>
   </section>;
 }
-export function YearReviewProgressEntry({ state, open, today = isoDay() }) {
-  const years = yearReviewYears(state, today);
-  if (!years.length) return null;
-  return <section className="year-review-entry">
-    <p className="eyebrow">YEAR IN REVIEW</p>
-    {years.map(year => <button type="button" key={year} className="list-row year-review-entry-row" onClick={() => open(year)}>
-      <span><strong>{year === yearOfReview(today) ? 'Your year so far' : 'Your year in Rook'} · {year}</strong><small>Your training year as a short story</small></span>
-      <NavigationChevron />
-    </button>)}
-  </section>;
-}
+export { YearReviewProgressEntry } from './YearReviewProgressEntry.jsx';

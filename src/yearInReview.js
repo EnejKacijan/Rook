@@ -148,12 +148,20 @@ function weeksInYear(year) {
 const blockDay = block => (block?.completedAt ? isoDay(new Date(block.completedAt)) : null);
 
 // December is a live review. The same year becomes final at local New Year.
-export function yearReviewYears(state, today = isoDay()) {
-  const years = new Set();
-  const include = day => { if (day && day <= today) years.add(yearOf(day)); };
+export function yearReviewCalendar(state, today = isoDay()) {
+  const years = new Map();
+  const include = day => {
+    const year = yearOf(day);
+    if (!day || day > today || !yearReviewUnlocked(year, today)) return;
+    if (!years.has(year)) years.set(year, new Set());
+    years.get(year).add(day);
+  };
   for (const workout of authoritativeWorkouts(state.workouts)) include(workoutPerformedDate(workout));
   for (const session of completedActivities(state)) include(activityDay(session));
-  return [...years].filter(year => yearReviewUnlocked(year, today)).sort((a, b) => b - a);
+  return [...years].sort(([a], [b]) => b - a);
+}
+export function yearReviewYears(state, today = isoDay()) {
+  return yearReviewCalendar(state, today).map(([year]) => year);
 }
 export const yearReviewUnlocked = (year, today = isoDay()) => Number.isInteger(year) &&
   (year < yearOf(today) || (year === yearOf(today) && today.slice(5) >= '12-15'));
