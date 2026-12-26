@@ -6,7 +6,7 @@
     "licensed_third_party": 93,
     "rook_ai_generated": 706,
     "unknown": 11,
-    "rook_original": 29
+    "rook_original": 55
   },
   "exerciseReferenceSources": [
     {
@@ -33922,6 +33922,760 @@
       "codeSha256": "2571c2ce8e1d9becb47c59c8cfeecdb1fbc5d7d19e9a6047f87f448b59d5fa3c",
       "lfCodeSha256": "2571c2ce8e1d9becb47c59c8cfeecdb1fbc5d7d19e9a6047f87f448b59d5fa3c",
       "crlfCodeSha256": "2571c2ce8e1d9becb47c59c8cfeecdb1fbc5d7d19e9a6047f87f448b59d5fa3c"
+    },
+    {
+      "assetId": "public/startup/rook-320x568@2x-dark.png",
+      "path": "public/startup/rook-320x568@2x-dark.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "9a40773b9f5a622722ea4b9fbc95953684d7115756be0cef137723c8249bf9cd",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-320x568@2x-light.png",
+      "path": "public/startup/rook-320x568@2x-light.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "3b7758c54e931a51f7033e84b63210411858107b67282015b914fd628eeb3f3c",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-375x667@2x-dark.png",
+      "path": "public/startup/rook-375x667@2x-dark.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "e1e52872fb8f4bee26c232c00b6af3c5252a3755c75e371aece7b86baf4117f7",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-375x667@2x-light.png",
+      "path": "public/startup/rook-375x667@2x-light.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "b5e7fb0085466c381668997091dcb8cde8207e9b170a73d35f53e4fea189f8e7",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-375x812@3x-dark.png",
+      "path": "public/startup/rook-375x812@3x-dark.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "35c4cf37e4f08de71d547b522352746b90da48ab9cb570d79050c6db11e1a281",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-375x812@3x-light.png",
+      "path": "public/startup/rook-375x812@3x-light.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "2e0a3ae7d3a446d1422fbd7b7c5914658c3049e84b71bdec29de2fcb6bb21e77",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-390x844@3x-dark.png",
+      "path": "public/startup/rook-390x844@3x-dark.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "ac53c0ff47964299d6f0f2b3bbefd372bd2f04ae43266269707914fc488d7fb2",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-390x844@3x-light.png",
+      "path": "public/startup/rook-390x844@3x-light.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "db087152447187f8f1d93f3160cc790b8282ab85461e8e6636c8c1359ae8b72c",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-393x852@3x-dark.png",
+      "path": "public/startup/rook-393x852@3x-dark.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "67af51a9d53076ff439ef7fa31cbbf226dd1918a13c5829abc3478aa9d1d4e54",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-393x852@3x-light.png",
+      "path": "public/startup/rook-393x852@3x-light.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "7f27a06ea60b2bc21a2226bac88de1571e85c25976dedefd5ac065ba6a99aa60",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-402x874@3x-dark.png",
+      "path": "public/startup/rook-402x874@3x-dark.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "4934f3d77dc79b7a1978142c1fede72c1fdabe97f2d71253024f1753288559c0",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-402x874@3x-light.png",
+      "path": "public/startup/rook-402x874@3x-light.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "558d3469e2d8f5b620953fa1219287a9b9c83f908196f60fbbe051b05c14cc2b",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-414x736@3x-dark.png",
+      "path": "public/startup/rook-414x736@3x-dark.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "a0639e73afbd1b6d34f9ae00205fcf94b1ac53f18f812bdf7c67c6a43f612bbd",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-414x736@3x-light.png",
+      "path": "public/startup/rook-414x736@3x-light.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "93d8cf8a1f720db3868313bb33906282b9960ef0673267b3bb528f9e106d4399",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-414x896@2x-dark.png",
+      "path": "public/startup/rook-414x896@2x-dark.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "85938777a56acfcae9626344f02f9990c8c4c931a1f31719c806a0889f1a777f",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-414x896@2x-light.png",
+      "path": "public/startup/rook-414x896@2x-light.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "012df45fc9adea430cd98631d10ef29124be5ceab154ed62f993880d7cdcee87",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-414x896@3x-dark.png",
+      "path": "public/startup/rook-414x896@3x-dark.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "3fe1f1dae29d679a640353ff44a6cc6b6c0d1b569edcc0922aecb7885a3a5b95",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-414x896@3x-light.png",
+      "path": "public/startup/rook-414x896@3x-light.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "d1fbf73c13adf85727ec1e01ceb9b32f6a1c10a4dadaa829cf38f027c7782456",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-420x912@3x-dark.png",
+      "path": "public/startup/rook-420x912@3x-dark.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "2f83e52e5051dfb1f149128eb38926a5541148fc06b5d3c309123398b717c5aa",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-420x912@3x-light.png",
+      "path": "public/startup/rook-420x912@3x-light.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "fd375befd484631ba20e8926ba96a25ef695150607c0eaecbdef790280b942ef",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-428x926@3x-dark.png",
+      "path": "public/startup/rook-428x926@3x-dark.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "850a635c8bb263acf51d6cd28f97893d5686a3919dfae9fc39eb20e419b05986",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-428x926@3x-light.png",
+      "path": "public/startup/rook-428x926@3x-light.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "e8d831fd437341005a5cf81d9245af3317b137a87cff3fb156d8f45bb6b32300",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-430x932@3x-dark.png",
+      "path": "public/startup/rook-430x932@3x-dark.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "d12029cd12d651a3f1df58af32ca5c5a46a266d7b8a0ab9626abebd0c97a8869",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-430x932@3x-light.png",
+      "path": "public/startup/rook-430x932@3x-light.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "df570c3fdad3583fea7df179149c98e26aed5fe08211b41e8a1ca3801fefec30",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-440x956@3x-dark.png",
+      "path": "public/startup/rook-440x956@3x-dark.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "9cf8cc8265f1ab6cfad5e06399079caceb3bac24a26ccc66c7b1341ad8ce3bc2",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
+    },
+    {
+      "assetId": "public/startup/rook-440x956@3x-light.png",
+      "path": "public/startup/rook-440x956@3x-light.png",
+      "exerciseIds": [],
+      "movementIds": [],
+      "usage": "branding_launch_image",
+      "sha256": "7ddb2471d198d2983220c4021163aa4b25637959fc44d51240b1c5e5a40d43dc",
+      "provenanceType": "rook_original",
+      "creator": "scripts/generate-launch-images.py",
+      "sourceUrl": null,
+      "license": null,
+      "attributionRequired": false,
+      "generatedAt": "2026-12-26",
+      "generationProvider": null,
+      "generationModel": null,
+      "previousDisplayedCredit": "None",
+      "previousStoredCredits": [],
+      "evidence": [
+        {
+          "type": "repository_generator",
+          "path": "scripts/generate-launch-images.py",
+          "reviewedAt": "2026-12-26",
+          "notes": "One flat ROOK background color (index.html pre-paint value), no artwork or monogram."
+        }
+      ],
+      "notes": [
+        "iOS apple-touch-startup-image: a plain launch background so installed-app starts never flash white. The mark is drawn by index.html, not baked in."
+      ]
     }
   ]
 }

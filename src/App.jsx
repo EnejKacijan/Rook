@@ -120,6 +120,7 @@ import { adjustedMovedLabel } from './progressPresentation.js';
 import { loggedExercises, highestSimpleLoggedLoad } from './loggedExercises.js';
 import { importedSetComparable,importedSessionTimeLabel } from './historicalSetSemantics.js';
 import { StartupBoundary } from './StartupBoundary.jsx';
+import { finishLaunch, rememberLaunch } from './launchMotion.js';
 import { StorageDiagnostics } from './StorageDiagnostics.jsx';
 import { ACCOUNT_SIGNED_OUT_KEY, useAccountSync } from './useAccountSync.js';
 import { useCoachAvailability } from './useCoachAvailability.js';
@@ -781,6 +782,7 @@ class RookErrorBoundary extends Component {
     return { failed: true };
   }
   componentDidCatch(error) {
+    finishLaunch();
     if (import.meta.env.DEV) console.error("ROOK render failed", error);
   }
   render() {
@@ -21370,6 +21372,16 @@ function HydratedApp({startup,placements}) {
     state.profile.stylePreference,
     personalThemes.renderedPersonalTheme,
   );
+  // Hand off from the launch surface once, after the first real frame and
+  // after the theme above is applied. Later renders never replay it.
+  const launchActive = Boolean(state.activeWorkout || state.activeOptionalSession);
+  useLayoutEffect(() => {
+    finishLaunch({ reveal: Boolean(state.profile.onboardingComplete && !accountSync.locked), urgent: launchActive });
+  }, []);
+  useEffect(() => {
+    rememberLaunch({ appearancePreference: state.profile.appearancePreference, stylePreference: state.profile.stylePreference,
+      personalTheme: personalThemes.renderedPersonalTheme, name: state.profile.name, active: launchActive });
+  }, [state.profile.appearancePreference, state.profile.stylePreference, personalThemes.renderedPersonalTheme, state.profile.name, launchActive]);
   const [page, setPageState] = useState("today");
   const [coachEntry,setCoachEntry]=useState(null);
   const consumeCoachEntry=useCallback(id=>setCoachEntry(current=>current?.id===id?null:current),[]);
