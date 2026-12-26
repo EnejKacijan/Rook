@@ -88,6 +88,17 @@
   --rook-motion-layout: 190ms;
   --rook-ease-standard: cubic-bezier(.2, 0, 0, 1);
   --rook-ease-release: cubic-bezier(.2, .8, .2, 1);
+  /* Launch (index.html + launchMotion.js): the daily brand moment and the
+     hand-off into Today. Everything moves on one vertical line, like a rook:
+     the letter rises into its square, then Today rises into place. Transform
+     and opacity only, so it stays smooth while the app bundle parses. */
+  --rook-motion-launch-hold: 580ms;
+  --rook-motion-launch-exit: 240ms;
+  --rook-motion-launch-reveal: 340ms;
+  --rook-motion-launch-reveal-quick: 260ms;
+  --rook-motion-launch-stagger: 40ms;
+  --rook-motion-launch-distance: 14px;
+  --rook-ease-launch: cubic-bezier(.16, 1, .3, 1);
 }
 
 /* Small structural changes share one restrained spatial transition. The root

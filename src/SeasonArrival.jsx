@@ -63,7 +63,8 @@ export function SeasonArrival({season}) {
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const forced = window.matchMedia?.('(forced-colors: active)');
     let disconnect = () => {}, end;
-    const blocked = () => reduced?.matches || forced?.matches ||
+    // The launch hand-off comes first; the arrival is its closing note.
+    const blocked = () => reduced?.matches || forced?.matches || document.documentElement.dataset.launch ||
       document.visibilityState === 'hidden' || document.querySelector('.modal-layer');
     const sync = () => {
       disconnect();
@@ -82,6 +83,7 @@ export function SeasonArrival({season}) {
     const modalLock = new MutationObserver(sync);
     modalLock.observe(document.body, { attributes: true, attributeFilter: ['style'] });
     document.addEventListener('visibilitychange', sync);
+    window.addEventListener('rook:launch-end', sync);
     reduced?.addEventListener?.('change', sync);
     forced?.addEventListener?.('change', sync);
     return () => {
@@ -89,6 +91,7 @@ export function SeasonArrival({season}) {
       clearTimeout(end);
       modalLock.disconnect();
       document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('rook:launch-end', sync);
       reduced?.removeEventListener?.('change', sync);
       forced?.removeEventListener?.('change', sync);
     };

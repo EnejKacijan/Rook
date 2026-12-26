@@ -6,6 +6,7 @@ import { restoreLocalCheckpoint, deleteLocalState, storageDiagnostics, inspectSt
 import { clearAllWorkoutMedia } from './workoutPhotos.js';
 import './startupRecovery.css';
 import { AccountAccessOptions } from './AccountAccessOptions.jsx';
+import { finishLaunch } from './launchMotion.js';
 
 function StartupProviderRestore({startup,busy,setBusy,setError,onRetry}) {
   const pending=useRef(false);
@@ -115,6 +116,11 @@ export function StartupBoundary({load,children,renderImport}) {
     return()=>{request.current++;};
   },[load,attempt,allowStartFresh]);
   const retry=()=>{setStartup({status:'loading'});setAllowStartFresh(false);setAttempt(n=>n+1);};
+  // A recovery screen is a real result: reveal it at once, never behind the
+  // launch surface. The hydrated app hands off by itself.
+  const unverified=(startup.status==='empty'||startup.state?.profile?.onboardingComplete===false)&&startup.firstRunVerified!==true;
+  const recoveryShown=startup.status!=='loading'&&(!['ready','empty'].includes(startup.status)||unverified);
+  useEffect(()=>{if(recoveryShown)finishLaunch();},[recoveryShown]);
   if(startup.status==='account-recovery')return <StartupAccountRecovery startup={startup} renderImport={renderImport} onRetry={retry} onStartFresh={()=>{setStartup({status:'loading'});setAllowStartFresh(true);setAttempt(n=>n+1);}}/>;
   if(!['ready','empty'].includes(startup.status))return <StartupRecovery startup={startup} renderImport={renderImport} loading={startup.status==='loading'} onRetry={retry}/>;
   if((startup.status==='empty'||startup.state?.profile?.onboardingComplete===false)&&startup.firstRunVerified!==true)return <StartupAccountRecovery startup={{code:'first-run-unverified'}} renderImport={renderImport} onRetry={retry}/>;
