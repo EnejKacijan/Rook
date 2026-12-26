@@ -8,6 +8,7 @@ import { effectiveSetReps, loggingModeOf, prComparableSet, segmentKindForSet } f
 import { exerciseCatalog, exerciseLoadRequirement, exerciseMeasure, exerciseName, calendarDate, weekKey, isoDay } from './domain.js';
 import { isImportedHistorySet } from './historicalSetSemantics.js';
 import { isConditioning } from './optionalActivity.js';
+import { yearCalendar } from './yearOpening.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const monthName = index => MONTHS[index];
@@ -169,6 +170,27 @@ function previousYear(all, activities, year) {
     time: { totalSeconds: timed.reduce((a, b) => a + b, 0), counted: timed.length, of: workouts.length } };
 }
 
+
+// Local hour a workout started, in the zone it was recorded in. Imports and
+// records without a precise start are left out rather than guessed.
+function startHour(workout) {
+  if (workout.historicalImport || typeof workout.startedAt !== 'number' || !Number.isFinite(workout.startedAt)) return null;
+  const date = new Date(workout.startedAt);
+  if (workout.timeZoneAtStart) {
+    try { return Number(new Intl.DateTimeFormat('en', { timeZone: workout.timeZoneAtStart, hour: 'numeric', hourCycle: 'h23' }).format(date)) % 24; }
+    catch { /* Legacy invalid zone: local time below. */ }
+  }
+  return date.getHours();
+}
+// Longest run of consecutive calendar weeks (Monday first) with any training.
+function longestWeekRun(year, days) {
+  const { days: calendar, columns } = yearCalendar(year), active = new Array(columns).fill(false);
+  for (const day of calendar) if (days.has(day.key)) active[day.column] = true;
+  let best = 0, run = 0;
+  for (const value of active) { run = value ? run + 1 : 0; best = Math.max(best, run); }
+  return best;
+}
+
 export function yearInReview(state, year, today = null) {
   const preview = year === yearOf(today);
   const completed = authoritativeWorkouts(state.workouts);
@@ -235,6 +257,21 @@ export function yearInReview(state, year, today = null) {
   for (const block of [...(state.completedTrainingBlocks || []), state.program?.trainingBlock].filter(Boolean))
     if (block.completed !== false && blockDay(block) && yearOf(blockDay(block)) === year && (!preview || blockDay(block) <= today)) blockMap.set(block.id, { id: block.id, name: block.name, totalWeeks: block.totalWeeks, completedAt: blockDay(block) });
 
+  const hours = new Array(24).fill(0), weekdays = new Array(7).fill(0);
+  for (const workout of workouts) {
+    const hour = startHour(workout);
+    if (hour != null) hours[hour]++;
+    weekdays[(calendarDate(workoutPerformedDate(workout)).getDay() + 6) % 7]++;
+  }
+  const clockCounted = hours.reduce((a, b) => a + b, 0);
+  // The busiest three-hour window, so one odd session doesn't define it.
+  let peak = null;
+  if (clockCounted) for (let hour = 0; hour < 24; hour++) {
+    const count = hours[hour] + hours[(hour + 1) % 24] + hours[(hour + 2) % 24];
+    if (!peak || count > peak.count) peak = { start: hour, count };
+  }
+  const topWeekday = workouts.length ? weekdays.reduce((best, count, index) => count > weekdays[best] ? index : best, 0) : null;
+
   const conditioning = activities.filter(isConditioning), otherActivities = activities.filter(session => !isConditioning(session));
   const activityTime = list => {
     const valid = list.map(session => reliableDurationSeconds(session.elapsedSeconds, session)).filter(value => value != null);
@@ -244,8 +281,11 @@ export function yearInReview(state, year, today = null) {
   return {
     preview, previous: preview ? null : previousYear(all, completedActivities(state), year - 1),
     year, workouts: workouts.length, trainingDays: allDays.size, strengthDays: days.size,
+    // The days themselves, for the calendar dots; trainingDays is their count.
+    trainingDayList: [...allDays].sort(),
     firstDay: workouts[0] ? workoutPerformedDate(workouts[0]) : null, lastDay: workouts.at(-1) ? workoutPerformedDate(workouts.at(-1)) : null,
-    activeWeeks: weeks.size, weeksInYear: weeksInYear(year), months, topMonth,
+    activeWeeks: weeks.size, weeksInYear: weeksInYear(year), months, topMonth, longestWeekRun: longestWeekRun(year, allDays),
+    clock: { hours, counted: clockCounted, peak, weekdays, topWeekday },
     time: { totalSeconds, counted: timed.length, of: workouts.length, typicalSeconds: median(timed.map(item => item.seconds)),
       longest: longest ? { seconds: longest.seconds, name: longest.workout.name || 'Workout', day: workoutPerformedDate(longest.workout) } : null },
     sets, reps, holdSeconds, volumeKg: Math.round(volumeKg), volumeSets,
@@ -275,6 +315,8 @@ export function yearReviewPages(stats) {
   if (stats.workouts) pages.push({ kind: 'workouts' });
   if (stats.workouts >= 8 && stats.activeWeeks >= 3) pages.push({ kind: 'rhythm' });
   if (stats.time.counted) pages.push({ kind: 'time' });
+  // When you train needs enough timed starts to be a pattern.
+  if (full && stats.clock?.counted >= 6) pages.push({ kind: 'clock' });
   if (full && stats.sets) pages.push({ kind: 'work' });
   if (stats.records.sessions && (full || !stats.improvements.length)) pages.push({ kind: 'records' });
   if (stats.improvements.length) pages.push({ kind: 'improvements' });

@@ -7,6 +7,8 @@ export const YEAR_REVIEW_DEMO_CASES = [
   { id: 'rich', label: 'Rich year', detail: '4 workouts a week, records, blocks and conditioning' },
   { id: 'short', label: 'Short year', detail: 'A few workouts, some without a duration' },
   { id: 'mixed', label: 'Mixed history', detail: 'Corrections, moved and deload sessions, imports, lb' },
+  { id: 'heavy', label: 'Every day', detail: '300+ workouts, two-a-days and many records' },
+  { id: 'single', label: 'One workout', detail: 'A single session, no records, no name' },
 ];
 
 const at = (y, m, d, h = 18, min = 0) => new Date(y, m, d, h, min);
@@ -21,9 +23,9 @@ function workout({ id, start, minutes, name, exercises, ...extra }) {
 }
 const round = (value, step = 2.5) => Math.round(value / step) * step;
 
-function baseState(units = 'kg') {
+function baseState(units = 'kg', name = 'Demo') {
   const state = blankState();
-  Object.assign(state.profile, { id: 'year-review-demo', name: 'Demo', units, onboardingComplete: true, goal: 'Build muscle', experience: 'Intermediate',
+  Object.assign(state.profile, { id: 'year-review-demo', name, units, onboardingComplete: true, goal: 'Build muscle', experience: 'Intermediate',
     daysPerWeek: 4, availableDays: ['Mon', 'Tue', 'Thu', 'Sat'], sessionMinutes: 60, environment: 'Commercial gym', equipment: ['full gym'], priorities: ['Balanced'] });
   // A valid saved state: a finished profile always has a plan.
   state.program = buildProgram(state.profile);
@@ -35,7 +37,7 @@ function weekStart(year, week) { const first = new Date(year, 0, 1, 12); const m
 
 function richYear() {
   serial = 0;
-  const state = baseState('kg');
+  const state = baseState('kg', 'Enej');
   const plans = [
     { name: 'Upper A', time: [18, 5], lifts: [['barbell-bench-press', 3, 60, 8], ['barbell-row', 3, 55, 10], ['dumbbell-shoulder-press', 3, 18, 10], ['lateral-raise', 3, 8, 14]] },
     { name: 'Lower A', time: [7, 10], lifts: [['back-squat', 3, 80, 6], ['romanian-deadlift', 3, 70, 8], ['leg-extension', 3, 40, 12], ['cable-crunch', 3, 25, 12]] },
@@ -84,7 +86,7 @@ function richYear() {
 
 function shortYear() {
   serial = 100;
-  const state = baseState('kg');
+  const state = baseState('kg', '');
   const sessions = [
     [at(2026, 2, 3, 18), 48, [['dumbbell-bench-press', 18, 10], ['lat-pulldown', 40, 10], ['leg-press', 90, 12]]],
     [at(2026, 2, 10, 18), null, [['dumbbell-bench-press', 20, 9], ['lat-pulldown', 42.5, 10], ['leg-press', 100, 12]]],
@@ -142,7 +144,36 @@ function mixedHistory() {
   return state;
 }
 
+// Nearly every day, with a second session on some, and steady progress so
+// records keep coming.
+function heavyYear() {
+  serial = 300;
+  const state = baseState('kg', 'Maja');
+  const lifts = [['back-squat', 70], ['barbell-bench-press', 50], ['deadlift', 90], ['barbell-row', 45], ['dumbbell-shoulder-press', 14], ['leg-press', 120], ['lat-pulldown', 45], ['hip-thrust', 70]];
+  for (let date = new Date(2026, 0, 1, 12), n = 0; date.getFullYear() === 2026; date.setDate(date.getDate() + 1), n++) {
+    if (n % 11 === 10) continue; // a rest day now and then
+    const sessions = n % 5 === 0 ? [[6, 40], [18, 30]] : [[n % 3 ? 17 : 7, 15]];
+    sessions.forEach(([hour, minute], s) => {
+      const start = new Date(date); start.setHours(hour, minute);
+      const pick = [0, 1, 2, 3].map(k => lifts[(n + s * 3 + k * 2) % lifts.length]);
+      state.workouts.push(workout({ id: `heavy-${n}-${s}`, start, minutes: 45 + (n % 30), name: s ? 'Evening session' : 'Daily session',
+        exercises: pick.map(([id, base]) => exercise(id, [0, 1, 2].map(() => set(round(base * (1 + n / 365 * .45)), 6 + (n % 4))))) }));
+    });
+  }
+  return state;
+}
+
+function singleWorkout() {
+  serial = 900;
+  const state = baseState('kg', '');
+  state.workouts.push(workout({ id: 'single-0', start: at(2026, 9, 14, 18, 30), minutes: 42, name: 'First session',
+    exercises: [exercise('goblet-squat', [set(16, 10), set(16, 10)]), exercise('push-up', [set(null, 12), set(null, 10)])] }));
+  return state;
+}
+
 export function yearReviewDemoState(id) {
+  if (id === 'heavy') return heavyYear();
+  if (id === 'single') return singleWorkout();
   if (id === 'short') return shortYear();
   if (id === 'mixed') return mixedHistory();
   return richYear();

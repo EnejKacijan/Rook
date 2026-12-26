@@ -276,11 +276,11 @@ describe('story pages adapt to the data', () => {
 
   it('builds each demo case to its expected length', () => {
     const pages = id => yearReviewPages(yearInReview(yearReviewDemoState(id), 2026)).map(page => page.kind);
-    expect(pages('rich')).toEqual(['intro', 'workouts', 'rhythm', 'time', 'work', 'records', 'improvements', 'favorites', 'beyond', 'finale']);
+    expect(pages('rich')).toEqual(['intro', 'workouts', 'rhythm', 'time', 'clock', 'work', 'records', 'improvements', 'favorites', 'beyond', 'finale']);
     expect(pages('short')).toEqual(['intro', 'workouts', 'time', 'improvements', 'finale']);
     const mixedState = yearReviewDemoState('mixed');
     const mixed = yearInReview(mixedState, 2026);
-    expect(yearReviewPages(mixed)).toHaveLength(10);
+    expect(yearReviewPages(mixed)).toHaveLength(11);
     expect(mixed).toMatchObject({ workouts: 89, deloadWorkouts: 14, importedWorkouts: 3, time: { counted: 85, of: 89 } });
     expect(yearReviewYears(mixedState, YEAR_REVIEW_DEMO_TODAY)).toEqual([2026, 2025]);
   });
@@ -301,13 +301,13 @@ describe('year in review viewer', () => {
     expect(current()).toBe(0);
     expect(button('Previous page').disabled).toBe(true);
     for (let i = 0; i < 25; i++) { const next = button('Next page'); if (next) click(next); }
-    expect(current()).toBe(9);
+    expect(current()).toBe(10);
     expect(host.querySelector('.year-page.is-active').getAttribute('aria-label')).toBe('Your year in numbers');
-    expect(host.querySelectorAll('.year-page:not(.is-active)[inert]').length).toBe(9);
+    expect(host.querySelectorAll('.year-page:not(.is-active)[inert]').length).toBe(10);
     click(button('Previous page'));
-    expect(current()).toBe(8);
+    expect(current()).toBe(9);
     act(() => host.querySelector('.year-review').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })));
-    expect(current()).toBe(7);
+    expect(current()).toBe(8);
     click(button('Close year in review'));
     expect(closed).toBe(1);
   });
