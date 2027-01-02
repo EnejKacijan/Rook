@@ -16,6 +16,7 @@ import { ACCOUNT_SYNC_SCHEMA } from './accountSyncModel.js';
 import { readAccountCloudWithDeadline } from './accountSyncTiming.js';
 import {authenticateEmailAccount,linkEmailAnonymousAccount,resetEmailAccountPassword,canAddGoogleAccountPassword,addGoogleAccountPassword,confirmGooglePasswordAccount,getEmailPasswordRequirements} from './emailAccountAuth.js';
 
+import { deleteAccount, deletionProvider, isDeletedProfile } from './accountDeletion.js';
 export const ACCOUNT_SIGNED_OUT_KEY = 'rook-account-signed-out-v1';
 const INITIAL_DEBOUNCE_MS = 15000;
 const MAX_RETRY_MS = 5 * 60 * 1000;
@@ -194,6 +195,9 @@ export function useAccountSync({ state, update, persistenceFailed }) {
     // A restored backup is not implicitly linked to the signed-in account.
   }, []);
   useEffect(() => {
+    if(isDeletedProfile(state.profile.id)){
+      setSync({state:'local-only',linked:false,locked:false});return;
+    }
     if (!safelyConfigured()) return;
     setRetryAttempt(null);
     const canSync = state.profile.onboardingComplete;
@@ -412,7 +416,16 @@ export function useAccountSync({ state, update, persistenceFailed }) {
     readAccountSyncLedger(globalThis.localStorage,state.profile.id)?.accountUid===accountUser.uid &&
     globalThis.localStorage.getItem(ACCOUNT_SIGNED_OUT_KEY)!=='true' && globalThis.localStorage.getItem(PROFILE_SWITCHING_KEY)!=='true');}catch{/* Fail closed. */}
   const retrySync = sync.linked && !sync.locked && state.profile.onboardingComplete ? requestSyncRef.current : undefined;
-  return { ...sync, retryAttempt, retrySync, providerName: hasGoogle&&hasPassword?'Google & Email':accountProviderName(linkedProvider), hasPassword, canAddPassword, addPassword, confirmPasswordAccount,
+  const canDelete=()=>{
+    try{return Boolean(accountUser?.uid&&!sync.locked&&!latest.current.persistenceFailed&&
+      !latest.current.state.activeWorkout&&!latest.current.state.activeOptionalSession&&
+      latest.current.state.profile.id===state.profile.id&&clientRef.current?.auth.currentUser?.uid===accountUser.uid&&
+      !isDeletedProfile(state.profile.id)&&readAccountSyncLedger(localStorage,state.profile.id)?.accountUid===accountUser.uid&&
+      localStorage.getItem(PROFILE_SWITCHING_KEY)!=='true'&&localStorage.getItem(ACCOUNT_SIGNED_OUT_KEY)!=='true');}
+    catch{return false;}
+  };
+  const deleteOwnAccount=password=>accountAction(current=>deleteAccount({client:clientRef.current,user:accountUser,profileId:state.profile.id,password,current:()=>current()&&canDelete()}));
+  return { ...sync,...(canDelete()&&{deleteOwnAccount,deletionProvider:deletionProvider(accountUser)}), retryAttempt, retrySync, providerName: hasGoogle&&hasPassword?'Google & Email':accountProviderName(linkedProvider), hasPassword, canAddPassword, addPassword, confirmPasswordAccount,
     emailVerified:accountUser?.emailVerified===true, providers: availableAccountProviders(),
     accountCreatedAt:sync.linked && !accountUser?.isAnonymous ? accountUser?.metadata?.creationTime || null : null,
     enabled: safelyConfigured(), separate, canSecure, secureWithGoogle, secureWithProvider, signOutAccount, signInToThisDevice, signInWithAnotherAccount,

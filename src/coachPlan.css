@@ -1,0 +1,35 @@
+.coach-screen .coach-plan-card { min-width: 0; overflow-wrap: anywhere; }
+.coach-plan-card > p:not(.review-scope,.eyebrow), .coach-plan-exercise small {
+  color: var(--rook-secondary); font-size: 14px; line-height: 1.45; margin: 6px 0;
+}
+.coach-plan-card > p[role="alert"] { color: var(--rook-error-text); }
+.coach-plan-card .coach-plan-options:empty { display: none; }
+.coach-screen .coach-plan-card { margin-top: 0; }
+.coach-plan-week summary .eyebrow { margin: 0; }
+.coach-plan-week { margin-block: 14px; border-bottom: 1px solid var(--rook-border); }
+.coach-plan-week .review-details { margin: 0; border-top: 1px solid var(--rook-border); padding: 0; }
+.coach-plan-week .review-details summary {
+  display: flex; align-items: center; gap: 7px;
+  padding-block: 12px; min-height: 52px; font-size: 15px; color: var(--rook-text);
+}
+.coach-plan-week .rook-details-label {
+  display: grid; grid-template-columns: 35px minmax(0,1fr) auto; align-items: center;
+  gap: 7px; flex: 1; min-width: 0;
+}
+.coach-plan-week summary small { font-size: 12px; color: var(--rook-secondary); }
+.coach-plan-week .eyebrow { color: var(--rook-accent-text); }
+.coach-plan-exercise { display: flex; flex-direction: column; padding: 5px 0; font-size: 14px; }
+.coach-plan-card .coach-plan-options, .coach-plan-card .coach-plan-days {
+  display: flex; gap: 8px; flex-wrap: wrap; margin-block: 8px;
+}
+.coach-plan-card .coach-plan-options button, .coach-plan-card .coach-plan-days button {
+  min-height: 44px; margin: 0; padding: 9px 13px; color: var(--rook-text); background: var(--rook-surface);
+  border: 1px solid var(--rook-control-border); border-radius: 12px; font: inherit; font-size: 14px; font-weight: 600;
+}
+.coach-plan-card .coach-plan-days button { flex: 1 0 21%; }
+.coach-plan-card .coach-plan-days [aria-pressed=true] {
+  background: var(--rook-accent-soft); color: var(--rook-accent-text); border-color: var(--rook-accent-text);
+}
+.coach-plan-card .coach-plan-days button:disabled { opacity: .45; }
+.coach-plan-card .button.primary { margin-block: 14px 4px; }
+.coach-plan-card > .text-button { min-height: 44px; color: var(--rook-secondary); font-size: 14px; }

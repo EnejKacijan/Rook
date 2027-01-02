@@ -1,3 +1,4 @@
+import {NavigationChevron} from './NavigationChevron.jsx';
 import React, {useLayoutEffect, useMemo, useRef} from 'react';
 import {flushSync} from 'react-dom';
 import {isoDay, weekDate, weekday, WEEKDAYS} from './domain.js';
@@ -76,7 +77,7 @@ export function WeekPager({state, date, canGoBack, canGoForward, selectDate, onC
   return <div className="week-selector" ref={root}>
     <div className="screen-top">
       <div className="week-navigation" aria-label="Change week">
-        <button type="button" aria-label="Previous week" disabled={!canGoBack} onClick={() => controller.current.arrow(-1)}>‹</button>
+        <button type="button" aria-label="Previous week" disabled={!canGoBack} onClick={() => controller.current.arrow(-1)}><NavigationChevron direction="left" /></button>
         <button type="button" className="week-calendar-trigger" data-week-drag
           aria-label={`Open calendar, ${pages[0].label}`} aria-haspopup="dialog" aria-expanded={calendarOpen} onClick={openCalendar}>
           <CalendarIcon/>
@@ -84,7 +85,7 @@ export function WeekPager({state, date, canGoBack, canGoForward, selectDate, onC
             {pages.map(page => <span key={page.offset} style={{order: page.offset + 1}}>{available(page) ? page.label : ''}</span>)}
           </span></span>
         </button>
-        <button type="button" aria-label="Next week" disabled={!canGoForward} onClick={() => controller.current.arrow(1)}>›</button>
+        <button type="button" aria-label="Next week" disabled={!canGoForward} onClick={() => controller.current.arrow(1)}><NavigationChevron /></button>
       </div>
       <strong className="today-program-name">{programName}</strong>
     </div>

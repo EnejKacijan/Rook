@@ -1,3 +1,4 @@
+import { SettingsSelect } from './SettingsSelect.jsx';
 import React, { useMemo, useState } from 'react';
 import { compatibleReplacementCandidates, exerciseName, searchExercises } from './domain.js';
 import { planEditorExerciseAllowed } from './exerciseEligibility.js';
@@ -35,7 +36,7 @@ export function PlanConflictResolution({ exercise, day, profile, conflict, minim
         : broad ? 'Choose an exercise that does not conflict with your saved training restrictions.'
         : 'Choose a similar exercise that does not conflict with your saved training restrictions.'}</p>
     {effort ? <>
-      <label className="plan-editor-select"><span>Target RIR</span><select aria-label="Target RIR" value={rir} onChange={event => {
+      <label className="plan-editor-select"><span>Target RIR</span><SettingsSelect aria-label="Target RIR" value={rir} onChange={event => {
         const value = Number(event.target.value);
         if (event.target.value !== '' && Number.isInteger(value) && value >= minimumRir && value <= 4) {
           setRir(value);
@@ -44,7 +45,7 @@ export function PlanConflictResolution({ exercise, day, profile, conflict, minim
       }}>
         <option value="" disabled>Choose RIR</option>
         {[1, 2, 3, 4].filter(value => value >= minimumRir).map(value => <option key={value} value={value}>{value} RIR</option>)}
-      </select></label>
+      </SettingsSelect></label>
     </> : <>
       {conflict.context !== 'pain' && <button type="button" className="plan-editor-picker-trigger plan-conflict-choose" aria-expanded={open} aria-controls={`conflict-picker-${exercise.id}`} onClick={() => { setOpen(!open); setQuery(''); }}>
         <strong>{open ? 'CLOSE REPLACEMENTS' : 'CHOOSE REPLACEMENT'}</strong><i aria-hidden="true" />

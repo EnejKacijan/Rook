@@ -11,3 +11,10 @@ output/
 .netlify/
 .preview.log
 .preview.err.log
+!.env.ios.example
+dist-ios/
+*.p12
+*.mobileprovision
+*.xcarchive/
+*.ipa
+ios/ExportOptions.local.plist

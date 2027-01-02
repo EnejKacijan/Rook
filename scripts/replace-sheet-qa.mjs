@@ -67,7 +67,7 @@ await page.screenshot({ path: output('390-more-suggestions-short-height.png'), f
 
 await page.getByRole('button', { name: 'Search all exercises' }).click(); const search = page.getByRole('searchbox', { name: 'Search all available exercises' });
 assert.equal(await search.evaluate(node => document.activeElement === node), false, 'full-catalog picker does not summon the keyboard when opened');
-await page.getByRole('button', {name:'‹ Compatible options',exact:true}).click();
+await page.getByRole('button', {name:'Compatible options',exact:true}).click();
 assert.equal(await page.locator('.choice-row').count(),expandedCount,'back restores compatible options');
 await page.getByRole('button',{name:'Search all exercises',exact:true}).click();
 assert.match(await page.locator('.sheet-scroll').innerText(),/Choose any exercise available with your equipment\. Training restrictions still apply\./);

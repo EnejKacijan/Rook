@@ -1,0 +1,9 @@
+.year-review-card { position: relative; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 16px 0 0; padding: 18px 18px 14px; border-radius: 22px; overflow: hidden; background: var(--rook-accent-soft); border: 1px solid var(--rook-accent-hairline, var(--rook-border)); }
+.year-review-card > div:first-child { position: relative; z-index: 1; min-width: 0; }
+.year-review-card .eyebrow { margin: 0; color: var(--rook-accent-text); }
+.year-review-card strong { display: block; margin-top: 8px; color: var(--rook-text); font-size: 1.25rem; font-weight: 750; letter-spacing: -.02em; }
+.screen .year-review-card p:not(.eyebrow) { margin: 4px 0 0; color: var(--rook-secondary); font-size: .875rem; line-height: 1.4; }
+.year-review-card-actions { position: relative; z-index: 1; display: grid; justify-items: end; }
+.year-review-card-actions .text-button { min-height: 44px; padding: 8px 4px; font-weight: 750; letter-spacing: .08em; font-size: .75rem; }
+.year-review-card-actions .text-button.is-quiet { color: var(--rook-secondary); }
+.year-review-card-mark { position: absolute; right: -6px; top: -18px; color: color-mix(in srgb, var(--rook-accent-text) 12%, transparent); font-size: 5.5rem; font-weight: 800; letter-spacing: -.06em; line-height: 1; pointer-events: none; }

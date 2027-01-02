@@ -32,7 +32,9 @@ it('installs no blocking reorder move listener while idle; unmount releases an a
  const add=vi.spyOn(window,'addEventListener'),remove=vi.spyOn(window,'removeEventListener'),handle=await mount();
  expect(add.mock.calls.some(([type,fn])=>type==='touchmove'&&fn.name==='touchMove')).toBe(false);await start(handle);
  expect(add.mock.calls.some(([type,fn])=>type==='touchmove'&&fn.name==='touchMove')).toBe(true);
+ const errors=vi.spyOn(console,'error');
  await act(async()=>root.unmount());root=null;
+ expect(errors.mock.calls.some(([message])=>String(message).includes('flushSync'))).toBe(false);
  for(const [type,fn]of add.mock.calls.filter(([type,fn])=>['touchMove','touchEnd','touchCancel','pointerMove','pointerEnd'].includes(fn.name)))expect(remove.mock.calls.some(([t,f])=>t===type&&f===fn)).toBe(true);
 });
 it('captures non-touch pointers only during drag and releases them on Escape',async()=>{

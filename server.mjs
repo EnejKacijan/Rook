@@ -608,6 +608,16 @@ const selectedDayInstruction='When context.selectedDay is supplied, that local c
 schemas.coach.schema.properties.action.anyOf.push({type:'object',additionalProperties:false,
   properties:{type:{type:'string',const:'reuse-existing-workout'},sourceReference:{type:'object',additionalProperties:false,
     properties:{kind:{type:'string',enum:['plan','saved','occurrence']},dayId:{type:['string','null']},templateId:{type:['string','null']},occurrenceId:{type:['string','null']}},required:['kind','dayId','templateId','occurrenceId']}},required:['type','sourceReference']});
+const weeklyPreferences = {
+  type:{type:'string',const:'redesign-week'},
+  split:{type:'string',enum:['full-body','upper-lower','push-pull-legs','push-pull','pplul','arnold','torso-limbs','body-part','custom','suggest','keep']},
+  custom:{type:['string','null']},count:{type:['integer','null']},
+  weekdays:{type:'array',items:{type:'string',enum:['Mon','Tue','Wed','Thu','Fri','Sat','Sun']},maxItems:7},
+  excluded:{type:'array',items:{type:'string',enum:['Mon','Tue','Wed','Thu','Fri','Sat','Sun']},maxItems:7},
+  minutes:{type:['integer','null']},priorities:{type:'array',items:{type:'string',enum:['Chest','Back','Shoulders','Arms','Quads','Hamstrings / glutes','Calves','Abs / core','Balanced']},maxItems:2},
+  adapt:{type:'boolean'},
+};
+schemas.coach.schema.properties.action.anyOf.push({type:'object',additionalProperties:false,properties:weeklyPreferences,required:Object.keys(weeklyPreferences)});
 const instructions = {
   'combine-intent':'Interpret a request to combine exactly two real planned workout occurrences. Use only supplied session IDs and dates. Never choose completed, active, skipped or reserved sessions. Resolve names and relative dates against today. If a name matches multiple dates without a uniquely stated date/week, or fewer/more than two sources are specified, return unambiguous false and no IDs. Never infer extra sessions just to fill two slots. Extract minutes only when explicitly stated; absence is null. Do not invent a workout, exercises, sets, prescriptions, medical constraints or schedule changes. This is intent extraction only, not approval to apply anything.',
   "follow-ups":
@@ -636,6 +646,17 @@ instructions["import-plan"] =
 instructions["import-plan"] =
   "CRITICAL STRUCTURE RULE: a bare ordinal such as '1.', '2.', or '7.' followed by an exercise name is only an exercise number. It never starts a day or workout. Start a new days item only from an explicit weekday, date, or wording such as Day, Dan, Workout, Trening, or Session. If none of those explicit boundaries exists, the response must contain exactly one days item holding every primary numbered exercise. Numbered exercise notes may span several following lines. Merge consecutive working-set lines into that numbered exercise in source order: for example, one set at one load followed by two sets at another load is one three-working-set exercise with per-set loads. Tolerate ordinary spelling mistakes in localized set and rep words. A line explicitly labelled warm-up or 'ogrevalni set' is not a working set: never include its load in weightKg or setWeightsKg and never increase the exercise's working sets count because of it. Preserve it as warmup content or an exact note tied to the exercise context. A standalone alternative marker such as 'ali', 'or', 'oder', 'o', or 'ou', followed by the same exercise-slot number, introduces a substitute for that slot; it is not a new workout, day, or additional scheduled exercise. The first listed choice is the scheduled exercise. Since the response has no alternatives field, append each substitute's exact exercise name and exact written prescription to the scheduled exercise notes, clearly prefixed as an alternative, and do not return the substitute as another exercise. Text such as 'x reps' means the repetition count is explicitly unspecified: never guess it. When another set line for that same scheduled exercise has a numeric rep target, use only that known numeric target in repMin and repMax and preserve the unknown set verbatim in notes. Never invent repetitions for an alternative that is retained only in notes. " +
   instructions["import-plan"];
+instructions.coach += `
+For whole recurring plan redesigns, including conversational or indirect requests, use redesign-week instead of program-exercise-change.
+Use context.coachMemory when present. Its avoidIds are exercises to avoid, limits are maximum minutes per weekday, and priorities are preferred muscle groups. Respect saved preferences in suggestions. Ask for clarification if they conflict. The app handles changes to memory after review.
+Use it for changing split, training frequency, recurring training days or structure, or suggesting variety when the user is bored with the routine.
+Use the destination split only. "suggest" requests a different structure, "keep" retains the pending or existing structure.
+For a custom week give each English muscle or movement focus, e.g. Upper / Lower / Full Body, in custom separated by /.
+Return only explicitly requested preferences. Unspecified count, minutes and custom are null. Unspecified arrays are empty.
+Count means workout days per week. Use weekdays for exact chosen training days, excluded for days off. Do not invent availability.
+Use pendingPlanChange for short follow-ups. adapt is true only after explicit acceptance of a hybrid. ROOK builds and validates the actual preview locally.
+Ask a precise question with null action for ambiguous requests or unrepresentable constraints. Never silently omit a restriction, exercise preference or schedule condition.
+Give a brief reason without claiming application or promising particular exercises. Never use redesign-week for a temporary adjustment, single exercise, selectedDay, comparisons, negations or active workouts.`;
 instructions.coach =
   "In Slovenian, write naturally without slash-gender forms such as vesel/a or pripravljen/a. Prefer gender-neutral phrasing and never present grammatical gender as a form choice. " +
   instructions.coach;
@@ -1062,6 +1083,15 @@ export async function rookRequestHandler(request, response, { securityFactory = 
     response.writeHead(error instanceof ApiError ? error.status : 502, { 'content-type': 'application/json', 'cache-control': 'no-store', ...(error.status === 429 ? { 'retry-after': '60' } : {}) });
     return response.end(JSON.stringify({ error: error instanceof ApiError ? error.message : 'AI request failed. Please try again.', code: error instanceof ApiError ? error.code : 'ai-failed' }));
   };
+  if(request.url==='/api/account/delete'){
+    if(request.method!=='POST'){response.writeHead(405,{'allow':'POST'});return response.end();}
+    try{
+      const {deleteOwnAccount}=await import('./server/accountDeletion.mjs');
+      const result=await deleteOwnAccount(request);
+      response.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
+      return response.end(JSON.stringify(result));
+    }catch(error){return sendError(error instanceof ApiError?error:new ApiError(503,'delete-unavailable','Account deletion could not be confirmed.'));}
+  }
   if (request.url?.startsWith('/api/') && !['/api/ai', '/api/ai/status', '/api/expert-lab/status', '/api/expert-feedback'].includes(request.url)) {
     response.writeHead(404, { 'content-type': 'application/json' });
     return response.end(JSON.stringify({ error: 'Not found.' }));

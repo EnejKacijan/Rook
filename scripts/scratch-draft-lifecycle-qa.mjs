@@ -61,8 +61,8 @@ try {for(const width of [320,390])for(const appearance of ['light','dark'])for(c
  // Changing just the setup name is compatible; it must not rebuild workouts.
  await b('Back to plan setup').click();await page.locator('.scratch-plan-screen').getByLabel('Weekly plan name',{exact:true}).fill('Renamed retained week');await b('CONTINUE').click();await editor.waitFor({state:'visible'});
  assert.equal(await editor.getByLabel('Weekly plan name').inputValue(),'Renamed retained week');assert.deepEqual(await days.evaluateAll(ds=>ds.map(d=>d.dataset.dayId)),reorderedIds);
- // Structural discard must be explicit. Reject it, then restore the selection.
- await b('Back to plan setup').click();await b('Fri').click();let warned=false;page.once('dialog',async dialog=>{warned=true;assert.match(dialog.message(),/Discard your current draft edits/);await dialog.dismiss();});await b('CONTINUE').click();assert.equal(warned,true);assert.equal(await editor.isHidden(),true);
+ // Reject removal of Friday, then restore the selection.
+ await b('Back to plan setup').click();await b('Fri').click();let warned=false;page.once('dialog',async dialog=>{warned=true;assert.match(dialog.message(),/Remove Fri/);await dialog.dismiss();});await b('CONTINUE').click();assert.equal(warned,true);assert.equal(await editor.isHidden(),true);
  await b('Fri').click();await b('CONTINUE').click();await editor.waitFor({state:'visible'});assert.ok(await editor.evaluate(e=>e===window.originalScratch));
  // Exiting setup is likewise protected; cancel leaves the session recoverable.
  await b('Back to plan setup').click();page.once('dialog',dialog=>dialog.dismiss());await b('Back to start').click();await page.locator('.scratch-plan-screen').waitFor();await b('CONTINUE').click();await editor.waitFor({state:'visible'});

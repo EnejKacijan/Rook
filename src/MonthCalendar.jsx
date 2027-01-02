@@ -1,3 +1,4 @@
+import {NavigationChevron} from './NavigationChevron.jsx';
 import {useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {flushSync} from 'react-dom';
 import {isoDay} from './domain.js';
@@ -71,9 +72,9 @@ export function MonthCalendar({state,selectedDate,header,onSelect,today=isoDay()
   return <main className="screen detail-screen content-fit-screen month-calendar-screen" role="dialog" aria-modal="true" aria-label="Workout calendar">
     {header}
     <div className="month-calendar-toolbar">
-      <button type="button" aria-label="Previous month" disabled={month.slice(0,7)<=min.slice(0,7)} onClick={()=>moveMonth(-1)}>‹</button>
+      <button type="button" aria-label="Previous month" disabled={month.slice(0,7)<=min.slice(0,7)} onClick={()=>moveMonth(-1)}><NavigationChevron direction="left" /></button>
       <h2 id="workout-calendar-month" aria-live="polite">{monthLabel}</h2>
-      <button type="button" aria-label="Next month" disabled={month.slice(0,7)>=max.slice(0,7)} onClick={()=>moveMonth(1)}>›</button>
+      <button type="button" aria-label="Next month" disabled={month.slice(0,7)>=max.slice(0,7)} onClick={()=>moveMonth(1)}><NavigationChevron /></button>
     </div>
     <div className="month-calendar-viewport" ref={viewportRef} data-month-drag>
       <div className="month-calendar-pages" ref={trackRef}>

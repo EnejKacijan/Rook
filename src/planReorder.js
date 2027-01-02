@@ -63,24 +63,26 @@ export function chronologicalProgramDays(days = []) {
   );
 }
 
+export function moveTrainingDay(day, weekday) {
+  if (day.weekday === weekday) return day;
+  const defaultName = day.workoutName == null && day.name === `${day.weekday} Workout`;
+  return { ...day, weekday, ...(defaultName && { name: `${weekday} Workout` }) };
+}
+
 // A day ID identifies the workout template throughout ROOK (history, overrides,
 // and active-workout snapshots all refer to it). Reordering therefore moves the
-// complete workout identity while the chronological weekday positions stay fixed.
-export function moveWorkoutThroughWeek(days, sourceDayId, targetIndex) {
-  const ordered = chronologicalProgramDays(days);
-  const sourceIndex = ordered.findIndex((day) => day.id === sourceDayId);
+// complete workout identity while the displayed weekday positions stay fixed.
+export function moveWorkoutThroughWeek(days, sourceDayId, targetIndex, { preserveOrder = false } = {}) {
+  const slots = preserveOrder ? days : chronologicalProgramDays(days);
+  const sourceIndex = slots.findIndex((day) => day.id === sourceDayId);
   if (sourceIndex < 0) return days;
-  const weekdaySlots = ordered.map((day) => day.weekday);
+  const ordered = [...slots];
   const [source] = ordered.splice(sourceIndex, 1);
   const destination = Math.max(
     0,
     Math.min(ordered.length, Number(targetIndex) || 0),
   );
   ordered.splice(destination, 0, source);
-  const originalIds = chronologicalProgramDays(days).map((day) => day.id);
-  if (ordered.every((day, index) => day.id === originalIds[index])) return days;
-  return ordered.map((day, index) => ({
-    ...day,
-    weekday: weekdaySlots[index],
-  }));
+  if (destination === sourceIndex) return days;
+  return ordered.map((day, index) => moveTrainingDay(day, slots[index].weekday));
 }

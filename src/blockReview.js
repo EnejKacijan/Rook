@@ -1,4 +1,6 @@
 import { workoutPerformedDate } from './workoutDates.js';
+import { validateProgram } from './domain.js';
+import { updatePlanAvailability } from './planDays.js';
 import { gymHistory, gymSpecificExercise, exerciseCatalog, exerciseName, exerciseMeasure, exerciseLoadRequirement, compatibleReplacementCandidates, isExerciseAllowed, isoDay,collectProgressionEvidence,progressionTargetsComparable } from './domain.js';
 import {isDeloadWorkout} from './progressionHistory.js';
 import {trainingRestForDate,effectiveTrainingBlockWeek} from './trainingBlocks.js';
@@ -36,7 +38,7 @@ export function authoritativeBlockWorkouts(state, blockId) {
 export function nextBlockFingerprint(state) {
   // Review is ephemeral; all inputs affecting evidence, permission or proposals
   // participate. No AI reasoning or derived analytics are stored here.
-  return JSON.stringify([planFingerprint(state.program), state.program?.trainingBlock, state.workouts, state.workoutCorrections, state.activeWorkout, state.activeOptionalSession, state.flexibleWeek, state.workoutOccurrenceOverrides, state.weekScheduleOverrides, state.todayAdaptation, state.profile, state.gymProfiles, state.defaultGymProfileId, state.customExercises, state.substitutionPreferences, state.planVersions?.map(v=>[v.id,v.timestamp])]);
+  return JSON.stringify([planFingerprint(state.program), state.program?.trainingBlock, state.workouts, state.workoutCorrections, state.activeWorkout, state.activeOptionalSession, state.flexibleWeek, state.workoutOccurrenceOverrides, state.weekScheduleOverrides, state.todayAdaptation, state.profile, state.gymProfiles, state.defaultGymProfileId, state.customExercises, state.substitutionPreferences, state.coachMemory, state.planVersions?.map(v=>[v.id,v.timestamp])]);
 }
 function baseGym(state) {
   const gym=defaultGymProfile(state);
@@ -144,7 +146,7 @@ export function reviewTrainingBlock(state, block=state.program?.trainingBlock) {
     prs:new Set(prEvents.map(event=>`${event.workoutId}:${event.exerciseId}`)).size,prExercises:Object.keys(prBests).length,prBests:Object.values(prBests),
     deloadCompleted:planned.some(w=>w.trainingBlock?.plannedDeload && completedTraining(w)),rows};
 }
-function nextStartDate(state, now) {
+export function nextStartDate(state, now) {
   const date=new Date(now);date.setHours(12,0,0,0);
   const today=isoDay(date),alreadyTrained=(state.workouts||[]).some(w=>w.completedAt && dateOf(w)===today);
   if(alreadyTrained)date.setDate(date.getDate()+1);
@@ -174,7 +176,7 @@ export function proposeNextBlock(state,{repeat=false,now=Date.now()}={}) {
   }
   return {status:'ready',fingerprint:nextBlockFingerprint(state),sourceBlockId:block.id,repeat,startDate:nextStartDate(state,now),totalWeeks:block.totalWeeks,plannedDeloadWeek:block.plannedDeloadWeek,changes,review};
 }
-export function applyNextBlock(state, proposal, choices={}, {now=Date.now(),persist=null}={}) {
+export function applyNextBlock(state, proposal, choices={}, {now=Date.now(),persist=null,editedProgram=null}={}) {
   if(!proposal || proposal.status!=='ready' || proposal.fingerprint!==nextBlockFingerprint(state) || proposal.sourceBlockId!==state.program?.trainingBlock?.id)return {status:'stale',state,error:'Your plan or training history changed. Review the next block again.'};
   if(state.activeWorkout || state.activeOptionalSession)return {status:'active',state,error:'Finish the active workout before starting the next block.'};
   const checked=proposeNextBlock(state,{repeat:proposal.repeat,now});
@@ -200,17 +202,36 @@ export function applyNextBlock(state, proposal, choices={}, {now=Date.now(),pers
       exercise.sets=exercise.sets.map(set=>({...set,weight:null,completed:false,rir:null,sides:undefined,segments:undefined}));
     }
   }
+  if(editedProgram){
+    // The editor is seeded with the reviewed load and replacement choices.
+    // Re-check the original proposal above before using any of its edits.
+    if(editedProgram.id!==state.program.id || !editedProgram.days?.length)
+      return {status:'invalid',state,error:'Review the weekly plan before starting the next block.'};
+    const validation=validateProgram(editedProgram,null,{preserveSchedule:true});
+    if(!validation.valid)return {status:'invalid',state,error:validation.errors[0]};
+    next.program=clone(editedProgram);
+    for(const day of next.program.days)for(const exercise of day.exercises){
+      const start=exercise.nextBlockStartingLoad;
+      if(!start)continue;
+      const reviewed=previousProgram.days.find(d=>d.id===day.id)?.exercises.find(e=>e.id===exercise.id);
+      if(start.blockId!==nextId || reviewed?.exerciseId!==exercise.exerciseId ||
+        exercise.sets.some(set=>set.weight!==start.weight))delete exercise.nextBlockStartingLoad;
+    }
+    updatePlanAvailability(next.profile,previousProgram,next.program);
+    checked.startDate=nextStartDate(next,now);
+  }
   let archived=next.completedTrainingBlocks.find(item=>item.id===block.id);
   if(!archived){archived={...clone(block),program:previousProgram};next.completedTrainingBlocks.push(archived);}
   archived.reviewSummary=clone(checked.review);
   // Preserve the established week progression/deload definitions, but give all
   // logical workout obligations new identities. No completed sessions copied.
   const weeks=block.weeks.map(week=>({...clone(week),id:`${nextId}:week:${week.weekNumber}`,workouts:week.workouts.map(ref=>({...ref,id:`${nextId}:week:${week.weekNumber}:workout:${ref.programDayId}`}))}));
-  next.program.trainingBlock=createTrainingBlock(next.program,{id:nextId,name:block.name,startDate:checked.startDate,totalWeeks:block.totalWeeks,includeDeload:block.plannedDeloadWeek!=null,plannedDeloadWeek:block.plannedDeloadWeek,weeks});
-  next.program.version=Number(next.program.version||1)+1;next.program.updatedAt=new Date(now).toISOString();
+  next.program.trainingBlock=createTrainingBlock(next.program,{id:nextId,name:editedProgram && editedProgram.name!==previousProgram.name?editedProgram.name:block.name,startDate:checked.startDate,totalWeeks:block.totalWeeks,includeDeload:block.plannedDeloadWeek!=null,plannedDeloadWeek:block.plannedDeloadWeek,weeks});
+  next.program.version=Number(previousProgram.version||1)+1;next.program.updatedAt=new Date(now).toISOString();
   next.todayAdaptation=null;next.flexibleWeek=null;next.weekScheduleOverrides={};next.workoutOccurrenceOverrides={};
   next.selectedDate=checked.startDate;next.selectedDay=new Intl.DateTimeFormat('en',{weekday:'short'}).format(new Date(`${checked.startDate}T12:00:00`));
-  addPlanVersion(next,{source:'Next block',reason:checked.repeat?'Repeated completed block after review':'Started next block after evidence review',summary:checked.repeat?`Repeated ${block.name}`:`Started next ${block.name}`,previousProgram,timestamp:now});
+  const repeat=checked.repeat && !editedProgram;
+  addPlanVersion(next,{source:'Next block',reason:editedProgram?'Edited plan for next block':repeat?'Repeated completed block after review':'Started next block after evidence review',summary:repeat?`Repeated ${block.name}`:`Started next ${next.program.trainingBlock.name}`,previousProgram,timestamp:now});
   if(persist){
     let saved=false;
     try { saved=Boolean(persist(next)); } catch { /* Storage adapters may throw on quota or access failure. */ }

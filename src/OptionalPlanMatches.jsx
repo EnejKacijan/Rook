@@ -1,3 +1,4 @@
+import {NavigationChevron} from './NavigationChevron.jsx';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { exerciseCatalog, exerciseLoadRequirement, exerciseMeasure, searchExercises } from './domain.js';
 import { matchImportCatalogName } from './importExerciseMatching.js';
@@ -38,7 +39,7 @@ export function OptionalPlanMatches({program,profile,onMatch,onOriginal,onBack,o
   if(currentStep.current!==step){currentStep.current=step;submitted.current=false;}
   const choices=searchExercises(group.available,query).slice(0,20);
   return <section ref={root} className="import-resolution" data-import-step-back="true" aria-label="Optional exercise matches">
-    <header className="detail-header import-decision-header"><button className="icon-button" aria-label="Back" onClick={onBack}>‹</button><strong>Exercise matches · Optional</strong><span/></header>
+    <header className="detail-header import-decision-header"><button className="icon-button" aria-label="Back" onClick={onBack}><NavigationChevron direction="left" /></button><strong>Exercise matches · Optional</strong><span/></header>
     <div ref={scroll} className="import-decision-scroll" data-swipe-back-content><div className="import-decision-content">
       <span className="eyebrow">ORIGINAL EXERCISE</span><h1 tabIndex={-1}>{group.name}</h1><p>{step+1} of {groups.length} · Leaving keeps all unreviewed original names.</p>
       <div className="import-group-source"><blockquote>{group.source}</blockquote></div>

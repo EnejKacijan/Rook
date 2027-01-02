@@ -6,6 +6,7 @@ const transient = new Set(['timeout', 'network_error', 'server_error', 'provider
 
 export function coachFailure(error = {}, now = Date.now()) {
   const code = error.code;
+  if (code === 'email-verification-required') return {state:'auth_attention',reason:'verify_email'};
   if (code === 'sign-in-required' || code === 'invalid-identity' || code === 'auth-failed' || (code?.startsWith('auth/') && code !== 'auth/network-request-failed') || error.status === 401 || error.status === 403)
     return { state: 'auth_attention', reason: 'auth_failed' };
   if (code === 'ai-disabled' || code === 'config_missing') return { state: 'not_configured', reason: 'config_missing' };
@@ -150,8 +151,8 @@ export function coachAvailabilityCopy(value) {
     case 'ready': return null;
     case 'offline': return { text: "You’re offline. Coach will be available when you’re back online.", placeholder: 'You’re offline' };
     case 'connecting': return { text: 'Connecting to Coach…', placeholder: 'Connecting to Coach…' };
-    case 'auth_attention': return { text: 'Account connection needs attention.', action: 'Retry connection', signIn: true, placeholder: 'Connect your account' };
-    case 'not_configured': return { text: 'Coach is not enabled for this app. Your training data is safe and logging still works.', action: 'Try again', placeholder: 'Coach is not enabled' };
+    case 'auth_attention': return { text: value.reason==='verify_email'?'Verify your email in Profile, then reconnect.':'Account connection needs attention.', action: 'Retry connection', signIn: true, placeholder: 'Connect your account' };
+    case 'not_configured': return { text: 'Coach is not enabled for this app. Your training data is safe and logging still works.', action: null, placeholder: 'Coach is not enabled' };
     case 'rate_limited': return { text: `Coach’s usage limit was reached. ${value.retryAt ? 'Try again after ' + new Date(value.retryAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '.' : 'Try again later.'}`, action: 'Try again', placeholder: 'Try again later' };
     case 'request_error': return { text: 'This request could not be sent. Your message is saved.', action: 'Try again', placeholder: 'Retry connection' };
     default: return { text: 'Coach is temporarily unavailable. Your training data is safe and logging still works.', action: 'Try again', placeholder: 'Coach is reconnecting' };

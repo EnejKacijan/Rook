@@ -33,6 +33,16 @@ run('Firestore account ownership and revision rules', () => {
   beforeEach(async () => env.clearFirestore());
   afterAll(async () => env?.cleanup());
 
+  it('keeps stale sessions from recreating a deleted profile or removing its barrier',async()=>{
+    const old=env.authenticatedContext('deleted').firestore();
+    await env.withSecurityRulesDisabled(async context=>{
+      await setDoc(doc(context.firestore(),'rookDeletedAccounts','deleted'),{blocked:true});
+    });
+    await assertFails(setDoc(account(old,'deleted'),anchor('old-profile')));
+    await assertFails(getDoc(account(old,'deleted')));
+    await assertFails(deleteDoc(doc(old,'rookDeletedAccounts','deleted')));
+  });
+
   it('rejects unauthenticated access and all cross-user reads/writes', async () => {
     const a = env.authenticatedContext('uid-a').firestore();
     const b = env.authenticatedContext('uid-b').firestore();

@@ -112,6 +112,11 @@ describe('completion records', () => {
     { id: `e${i}`, exerciseId: 'barbell-bench-press', name: `Lift ${i}` },
     [i % 2 ? { weight: 40, reps: 10, estimate: { current: 53, previous: 50 } } : { weight: 60, reps: 8, previousHeaviest: { weight: 55, reps: 8 } }],
   ]));
+  it('keeps the record and hides its illustration when exercise images are disabled', () => {
+    const { container } = render(<CompletionRecords personalBests={records(1)} units="kg" showImages={false} />);
+    expect(container.querySelector('.completion-record-art')).toBeNull();
+    expect(container.querySelector('.completion-record-pair').textContent).toContain('60 kg');
+  });
   it('ranks weight records before estimates and keeps workout order within a kind', () => {
     expect(completionRecordItems(records(4)).map(item => item.exercise.id)).toEqual(['e0', 'e2', 'e1', 'e3']);
   });

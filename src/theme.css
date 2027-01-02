@@ -24,7 +24,10 @@
   --rook-secondary: #6f6b64;
   --rook-muted: var(--rook-secondary);
   --rook-border: #dedbd4;
+  --rook-border-strong: #c5c1b9;
+  --rook-control-border: #8a877e;
   --rook-accent: #1f6b4c;
+  --rook-accent-hairline: color-mix(in srgb, var(--rook-accent) 32%, var(--rook-border));
   --rook-calendar-marker: var(--rook-accent);
   --rook-accent-fill: #206b4c;
   --rook-accent-fill-strong: #17553c;
@@ -460,7 +463,7 @@
   background: var(--rook-accent-fill);
   color: var(--rook-on-accent-fill);
 }
-:root[data-appearance="light"][data-style="premium"] :is(a, .text-button, .week-row button, .week-navigation > button, .replacement-secondary > button, .specific-split-toggle, .physique-review-entry, .scratch-days-heading > button, .scratch-add-exercise > button, .import-plan-paste, .disclosure-chevron) {
+:root[data-appearance="light"][data-style="premium"] :is(a, .text-button, .week-navigation > button, .replacement-secondary > button, .specific-split-toggle, .physique-review-entry, .scratch-days-heading > button, .scratch-add-exercise > button, .import-plan-paste, .disclosure-chevron) {
   color: var(--rook-accent-text);
 }
 :root[data-appearance="light"][data-style="premium"] :is(.selected-option, .segmented .active) {
@@ -641,7 +644,7 @@
 :root[data-appearance="dark"] .up-next .up-next-note,
 :root[data-appearance="dark"] .up-next .up-next-prescription { color: var(--rook-muted); }
 :root[data-appearance="dark"] .up-next .up-next-title { color: var(--rook-secondary); }
-:root[data-appearance="dark"] :is(a, .text-button, .week-row button, .week-navigation > button, .replacement-secondary > button, .specific-split-toggle, .physique-review-entry, .scratch-days-heading > button, .scratch-add-exercise > button, .import-plan-paste, .disclosure-chevron) { color: var(--rook-accent-text); }
+:root[data-appearance="dark"] :is(a, .text-button, .week-navigation > button, .replacement-secondary > button, .specific-split-toggle, .physique-review-entry, .scratch-days-heading > button, .scratch-add-exercise > button, .import-plan-paste, .disclosure-chevron) { color: var(--rook-accent-text); }
 :root[data-appearance="dark"][data-style="standard"] .week-navigation span { color: var(--rook-accent-text); }
 
 :root[data-appearance="dark"] :is(input, select, textarea) {

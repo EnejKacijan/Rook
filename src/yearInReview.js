@@ -1,6 +1,5 @@
-// "Your year in Rook": a read-only story built from saved records. Nothing
-// here writes state; every number is recomputed from history on each open, so
-// a corrected or deleted workout changes the review the next time it opens.
+// The published story always covers Jan 1 through Dec 17. Corrections to
+// included sessions still apply. The underlying workout history stays intact.
 import { workoutPerformedDate } from './workoutDates.js';
 import { progressionHistory, isDeloadWorkout } from './progressionHistory.js';
 import { prEventsForWorkouts } from './performanceInsights.js';
@@ -15,6 +14,10 @@ export const monthName = index => MONTHS[index];
 
 const finitePositive = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)) && Number(value) > 0;
 const yearOf = day => (typeof day === 'string' ? Number(day.slice(0, 4)) : NaN);
+// The final 14 calendar days (Dec 18–31) are outside every year's recap.
+const reviewEnd = year => `${year}-12-17`;
+export const REVIEW_PERIOD = 'Jan 1 – Dec 17';
+const inReview = (day, year) => yearOf(day) === year && day <= reviewEnd(year);
 const completedSets = exercise => (exercise?.sets || []).filter(set => set.completed);
 const loggedWork = workout => (workout.exercises || []).some(exercise => completedSets(exercise).length);
 
@@ -140,19 +143,14 @@ function median(values) {
   const sorted = [...values].sort((a, b) => a - b), middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[middle] : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
 }
-function weeksInYear(year) {
-  const keys = new Set();
-  for (let date = new Date(year, 0, 1, 12); date.getFullYear() === year; date.setDate(date.getDate() + 1)) keys.add(weekKey(date));
-  return keys.size;
-}
 const blockDay = block => (block?.completedAt ? isoDay(new Date(block.completedAt)) : null);
 
-// December is a live review. The same year becomes final at local New Year.
+// Publish only after the final included day has ended in local time.
 export function yearReviewCalendar(state, today = isoDay()) {
   const years = new Map();
   const include = day => {
     const year = yearOf(day);
-    if (!day || day > today || !yearReviewUnlocked(year, today)) return;
+    if (!day || !yearReviewUnlocked(year, today) || day > reviewEnd(year)) return;
     if (!years.has(year)) years.set(year, new Set());
     years.get(year).add(day);
   };
@@ -163,21 +161,20 @@ export function yearReviewCalendar(state, today = isoDay()) {
 export function yearReviewYears(state, today = isoDay()) {
   return yearReviewCalendar(state, today).map(([year]) => year);
 }
-export const yearReviewUnlocked = (year, today = isoDay()) => Number.isInteger(year) &&
-  (year < yearOf(today) || (year === yearOf(today) && today.slice(5) >= '12-15'));
+export const yearReviewUnlocked = (year, today = isoDay()) =>
+  Number.isInteger(year) && today > reviewEnd(year);
 
 // Last year's totals for a neutral comparison with the user's own history.
 // Time is compared only when both years have a duration on every workout.
 function previousYear(all, activities, year) {
-  const workouts = all.filter(workout => yearOf(workoutPerformedDate(workout)) === year);
+  const workouts = all.filter(workout => inReview(workoutPerformedDate(workout), year));
   if (!workouts.length) return null;
-  const days = [...workouts.map(workoutPerformedDate), ...activities.filter(session => yearOf(activityDay(session)) === year).map(activityDay)];
+  const days = [...workouts.map(workoutPerformedDate), ...activities.filter(session => inReview(activityDay(session), year)).map(activityDay)];
   const timed = workouts.map(workout => reliableDurationSeconds(workout.durationSeconds, workout)).filter(value => value != null);
   return { year, workouts: workouts.length, activeWeeks: new Set(days.map(day => weekKey(calendarDate(day)))).size,
     sets: workouts.reduce((sum, workout) => sum + (workout.exercises || []).reduce((n, exercise) => n + completedSets(exercise).length, 0), 0),
     time: { totalSeconds: timed.reduce((a, b) => a + b, 0), counted: timed.length, of: workouts.length } };
 }
-
 
 // Local hour a workout started, in the zone it was recorded in. Imports and
 // records without a precise start are left out rather than guessed.
@@ -191,21 +188,23 @@ function startHour(workout) {
   return date.getHours();
 }
 // Longest run of consecutive calendar weeks (Monday first) with any training.
-function longestWeekRun(year, days) {
-  const { days: calendar, columns } = yearCalendar(year), active = new Array(columns).fill(false);
-  for (const day of calendar) if (days.has(day.key)) active[day.column] = true;
+function longestWeekRun(calendar, days) {
+  const active = new Array(calendar.columns).fill(false);
+  for (const day of calendar.days) if (days.has(day.key)) active[day.column] = true;
   let best = 0, run = 0;
   for (const value of active) { run = value ? run + 1 : 0; best = Math.max(best, run); }
   return best;
 }
 
-export function yearInReview(state, year, today = null) {
-  const preview = year === yearOf(today);
-  const completed = authoritativeWorkouts(state.workouts);
-  const all = preview ? completed.filter(w => workoutPerformedDate(w) <= today) : completed;
+export function yearInReview(state, year) {
+  const through = reviewEnd(year);
+  const calendar = yearCalendar(year);
+  // Keep the full PR baseline from earlier years, including late December.
+  const all = authoritativeWorkouts(state.workouts).filter(w => workoutPerformedDate(w) <= through);
   const workouts = all.filter(workout => yearOf(workoutPerformedDate(workout)) === year)
     .sort((a, b) => String(workoutPerformedDate(a)).localeCompare(String(workoutPerformedDate(b))) || new Date(a.startedAt || a.completedAt) - new Date(b.startedAt || b.completedAt));
-  const activities = completedActivities(state).filter(session => yearOf(activityDay(session)) === year && (!preview || activityDay(session) <= today));
+  const completed = completedActivities(state);
+  const activities = completed.filter(session => inReview(activityDay(session), year));
   const days = new Set(workouts.map(workoutPerformedDate)), activityDays = new Set(activities.map(activityDay));
   const allDays = new Set([...days, ...activityDays]);
   const weeks = new Set([...allDays].map(day => weekKey(calendarDate(day))));
@@ -263,7 +262,7 @@ export function yearInReview(state, year, today = null) {
 
   const blockMap = new Map();
   for (const block of [...(state.completedTrainingBlocks || []), state.program?.trainingBlock].filter(Boolean))
-    if (block.completed !== false && blockDay(block) && yearOf(blockDay(block)) === year && (!preview || blockDay(block) <= today)) blockMap.set(block.id, { id: block.id, name: block.name, totalWeeks: block.totalWeeks, completedAt: blockDay(block) });
+    if (block.completed !== false && inReview(blockDay(block), year)) blockMap.set(block.id, { id: block.id, name: block.name, totalWeeks: block.totalWeeks, completedAt: blockDay(block) });
 
   const hours = new Array(24).fill(0), weekdays = new Array(7).fill(0);
   for (const workout of workouts) {
@@ -287,12 +286,13 @@ export function yearInReview(state, year, today = null) {
   };
 
   return {
-    preview, previous: preview ? null : previousYear(all, completedActivities(state), year - 1),
+    through, previous: previousYear(all, completed, year - 1),
     year, workouts: workouts.length, trainingDays: allDays.size, strengthDays: days.size,
     // The days themselves, for the calendar dots; trainingDays is their count.
     trainingDayList: [...allDays].sort(),
     firstDay: workouts[0] ? workoutPerformedDate(workouts[0]) : null, lastDay: workouts.at(-1) ? workoutPerformedDate(workouts.at(-1)) : null,
-    activeWeeks: weeks.size, weeksInYear: weeksInYear(year), months, topMonth, longestWeekRun: longestWeekRun(year, allDays),
+    activeWeeks: weeks.size, weeksInYear: calendar.days.find(day => day.key === through).column + 1,
+    months, topMonth, longestWeekRun: longestWeekRun(calendar, allDays),
     clock: { hours, counted: clockCounted, peak, weekdays, topWeekday },
     time: { totalSeconds, counted: timed.length, of: workouts.length, typicalSeconds: median(timed.map(item => item.seconds)),
       longest: longest ? { seconds: longest.seconds, name: longest.workout.name || 'Workout', day: workoutPerformedDate(longest.workout) } : null },

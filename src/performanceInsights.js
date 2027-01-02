@@ -48,9 +48,8 @@ function completedWeightedSets(exercise) {
   });
 }
 
-function setBests(sets, e1rmEligible) {
-  let heaviest = null, bestEstimate = null;
-  const repsAtWeight = new Map();
+function setBests(sets, e1rmEligible, previous) {
+  let {heaviest = null, bestEstimate = null, repsAtWeight = new Map()} = previous || {};
   for (const set of sets) {
     const weight = Number(set.weight), reps = Number(set.reps);
     if (!heaviest || weight > heaviest.weight || (weight === heaviest.weight && reps > heaviest.reps))
@@ -287,12 +286,10 @@ export function prEventsForWorkouts(
     for (const exercise of workout.exercises || []) {
       const exerciseId = exercise.exerciseId;
       if (!exerciseId) continue;
-      const prior = priorByExercise.get(exerciseId) || [];
+      let prior = priorByExercise.get(exerciseId) || setBests([], true);
       const sessionByType = new Map();
       for (const set of completedWeightedSets(exercise)) {
-        const result = analyzeSetPr(set, prior, {
-          e1rmEligible: e1rmEligible(exercise),
-        });
+        const result = compareSetPr(set.weight, set.reps, prior, e1rmEligible(exercise));
         if (result) {
           for (const [type, active] of [
             ["weight", result.weightPr],
@@ -318,7 +315,8 @@ export function prEventsForWorkouts(
                 estimatedOneRepMax: result.estimatedOneRepMax,
               });
         }
-        prior.push(set);
+        // The same exercise may have a different eligibility in a later log.
+        prior = setBests([set], true, prior);
       }
       priorByExercise.set(exerciseId, prior);
       events.push(...sessionByType.values());

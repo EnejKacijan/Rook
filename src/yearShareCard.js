@@ -2,6 +2,7 @@
 // the same yearly numbers the story shows and is never uploaded by Rook.
 // It holds only totals and one lift, never a name, body data or notes.
 import { displayWeight, weightUnit } from './domain.js';
+import { REVIEW_PERIOD } from './yearInReview.js';
 import { exerciseArt } from './exerciseArt.js';
 import { exportWorkoutPhoto } from './exportWorkoutPhoto.js';
 
@@ -73,7 +74,7 @@ export async function renderYearShareCard(stats, { units, colors = themeColors()
   ctx.textBaseline = 'alphabetic';
 
   ctx.fillStyle = colors.accentText; ctx.font = `750 30px ${font}`; tracked(ctx, '5px');
-  ctx.fillText(stats.preview ? 'YOUR YEAR SO FAR' : 'YOUR YEAR IN ROOK', pad, 150); tracked(ctx, '0px');
+  ctx.fillText('YOUR YEAR IN ROOK', pad, 150); tracked(ctx, '0px');
   ctx.fillStyle = colors.text; ctx.font = `800 290px ${font}`; tracked(ctx, '-14px');
   ctx.fillText(String(content.year), pad - 10, 400); tracked(ctx, '0px');
   ctx.fillStyle = colors.text; fitText(ctx, content.line, 650, 46, font, inner);
@@ -105,7 +106,7 @@ export async function renderYearShareCard(stats, { units, colors = themeColors()
 
   ctx.fillStyle = colors.text; ctx.font = `800 36px ${font}`; tracked(ctx, '8px'); ctx.fillText('ROOK', pad, height - 62); tracked(ctx, '0px');
   ctx.fillStyle = colors.secondary; ctx.font = `500 28px ${font}`; ctx.textAlign = 'right';
-  ctx.fillText('From logged workouts', width - pad, height - 64); ctx.textAlign = 'left';
+  ctx.fillText(REVIEW_PERIOD, width - pad, height - 64); ctx.textAlign = 'left';
 
   const blob = await new Promise((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error('The image could not be created.')), 'image/png'));
   return new File([blob], content.fileName, { type: 'image/png' });

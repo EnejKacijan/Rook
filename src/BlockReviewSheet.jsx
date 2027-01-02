@@ -7,12 +7,18 @@ import { applyNextBlock, nextBlockReplacementChoices, proposeNextBlock, reviewTr
 import { BlockReviewSummary, BlockOutcomes } from './BlockReviewSummary.jsx';
 import { SearchInput } from './SearchInput.jsx';
 import { useSheetBack } from './useSheetBack.js';
+import { blockAdvice, blockChoices } from './coachReview.js';
 import './blockReview.css';
+import {previewNextCoachBlock,startNextCoachBlock} from './coachPlanChange.js';
+import {PlanWeek} from './CoachPlanCard.jsx';
 
-export function BlockReviewSheet({state,update,close,Header,blockId,onBack}) {
+export function BlockReviewSheet({state,update,close,Header,Editor,blockId,onBack}) {
+  const [editing,setEditing]=useState(null);
   const current=state.program?.trainingBlock;
   const block=blockId && blockId!==current?.id ? state.completedTrainingBlocks?.find(b=>b.id===blockId) : current;
   const historical=block?.id!==current?.id;
+  const queued=useMemo(()=>!historical&&previewNextCoachBlock(state),[state,historical]);
+  const [savedReview,setSavedReview]=useState(null);
   const review=useMemo(()=>reviewTrainingBlock(state,block),[state,block]);
   const [step,setStep]=useState('summary'),[proposal,setProposal]=useState(null),[choices,setChoices]=useState({}),[replacementId,setReplacementId]=useState(null),[query,setQuery]=useState(''),[error,setError]=useState('');
   const ref=useRef(null),applied=useRef(false);
@@ -25,21 +31,31 @@ export function BlockReviewSheet({state,update,close,Header,blockId,onBack}) {
     if(!footer)return;
     const measure=()=>screen.style.setProperty('--block-footer-height',`${footer.getBoundingClientRect().height}px`);
     measure();const observer=new ResizeObserver(measure);observer.observe(footer);return ()=>observer.disconnect();
-  },[step,error]);
+  },[step,error,editing]);
   if(!review)return null;
   const unit=state.profile.units==='lb'?'lb':'kg',load=value=>`${displayWeight(value,unit)} ${unit}`;
-  const prepare=repeat=>{
+  const advice=blockAdvice(review);
+  const prepare=(repeat,mode=null)=>{
     setPersistenceFailed(false);
     const result=proposeNextBlock(state,{repeat});if(result.status!=='ready'){setError(result.error);return;}
-    setProposal(result);setChoices(Object.fromEntries(result.changes.map(c=>[c.id,c.kind==='load'?'recommendation':'keep'])));setError('');setStep('next');
+    setProposal({...result,coachMode:mode});setChoices(blockChoices(state,result,mode));setError('');setStep('next');
   };
-  const apply=()=>{
+  const edit=(fromReview=false)=>{
+    const base=fromReview?proposal:proposeNextBlock(state,{repeat:true});
+    const selected=fromReview?choices:{};
+    const draft=applyNextBlock(state,base,selected);
+    if(draft.status!=='applied'){setError(draft.error);return;}
+    setError('');
+    setEditing({base,selected,program:draft.state.program});
+  };
+  const apply=(editedProgram=null)=>{
     if(applied.current)return;
-    const result=applyNextBlock(state,proposal,choices,{persist:saveState});
+    const result=applyNextBlock(state,editing?.base||proposal,editing?.selected||choices,{persist:saveState,editedProgram});
     setPersistenceFailed(result.status==='persistence-failed');
-    if(result.status!=='applied'){setError(result.error);return;}
-    applied.current=true;update(()=>result.state,{planVersion:false});close();
+    if(result.status!=='applied'){if(!editing)setError(result.error);return result.error;}
+    applied.current=true;update(()=>result.state,{planVersion:false,persistedState:result.state});close();
   };
+  if(editing)return <Editor state={{...state,program:editing.program}} update={update} close={()=>setEditing(null)} onStartBlock={apply}/>;
   const active=Boolean(state.activeWorkout||state.activeOptionalSession);
   const reviewBlocked=!!error && !persistenceFailed;
   const change=proposal?.changes.find(item=>item.id===replacementId);
@@ -49,10 +65,35 @@ export function BlockReviewSheet({state,update,close,Header,blockId,onBack}) {
   return <main ref={ref} className="screen detail-screen block-review-sheet">
     <Header title={step==='next'?(proposal?.repeat?'Repeat block':'Next block'):step==='replacement'?'Choose replacement':step==='exercises'?'Exercise results':'Block review'} onClose={close} onBack={step!=='summary'||onBack?back:undefined}/>
     {step==='summary' && <BlockReviewSummary review={review} block={block} units={state.profile.units} historical={historical} onOutcomes={()=>setStep('exercises')}
-      next={<>{!historical && <section className="block-review-next" aria-labelledby="block-next-title"><p className="eyebrow">WHAT’S NEXT</p><h2 id="block-next-title">Plan your next block</h2><p>{review.rows.every(r=>r.status==='insufficient')?'Keep the current structure while you build more training history.':'See suggested weights and exercise changes first. Nothing changes until you confirm.'}</p><button className="button primary" disabled={!block.completed} onClick={()=>prepare(false)}>REVIEW NEXT BLOCK</button><button className="button secondary" disabled={!block.completed} onClick={()=>prepare(true)}>REPEAT BLOCK</button>{!block.completed&&<p className="sheet-footnote">Finish the remaining block workouts first.</p>}</section>}
+      next={<>{!historical && <section className="block-review-next" aria-labelledby="block-next-title">
+        <p className="eyebrow">WHAT’S NEXT</p><h2 id="block-next-title">Plan your next block</h2>
+        {block.completed&&<div className="coach-block-advice">
+          <p className="eyebrow">COACH SUGGESTS</p><strong>{advice.title}</strong>
+          <p>{advice.text}</p>
+          <button className="text-button" onClick={()=>prepare(advice.mode==='repeat',advice.mode)}>REVIEW COACH PLAN</button>
+        </div>}
+        <p>{review.rows.every(r=>r.status==='insufficient')?'Keep the current structure while you build more training history.':'See suggested weights and exercise changes first. Nothing changes until you confirm.'}</p>
+        {queued&&<div className="coach-plan-card">
+          <p className="eyebrow">SAVED WITH COACH</p>
+          {queued.unavailable?<p>Your preferences have changed. Use Edit plan to review your next block.</p>:savedReview?<><PlanWeek plan={savedReview} state={state}/>
+            <button type="button" className="button primary" disabled={active} onClick={()=>{
+              if(applied.current)return;
+              try{
+                const next=startNextCoachBlock(state,savedReview,saveState);
+                applied.current=true;update(()=>next,{planVersion:false,persistedState:next});close();
+              }catch(e){setSavedReview(null);setError(e.message);}
+            }}>START SAVED PLAN</button></>:<button type="button" className="button secondary" onClick={()=>setSavedReview(queued)}>Review {queued.preview.name}</button>}
+          <button type="button" className="text-button" onClick={()=>{setSavedReview(null);update(current=>{delete current.nextCoachBlock;return current;},{planVersion:false});}}>Remove saved draft</button>
+        </div>}
+        <button className="button primary" disabled={!block.completed} onClick={()=>prepare(false)}>REVIEW NEXT BLOCK</button>
+        {Editor && block.completed && <button className="button secondary" disabled={active} onClick={()=>edit()}>EDIT PLAN</button>}
+        <button className="button secondary" disabled={!block.completed} onClick={()=>prepare(true)}>REPEAT BLOCK</button>
+        {!block.completed&&<p className="sheet-footnote">Finish the remaining block workouts first.</p>}
+      </section>}
       <button className="button quiet block-review-close" onClick={close}>{historical?'CLOSE':'NOT NOW'}</button></>}/>}
     {step==='exercises' && <BlockOutcomes review={review} units={state.profile.units}/>}
     {step==='next' && proposal && <>
+      {proposal.coachMode&&<div className="coach-block-advice"><p className="eyebrow">COACH SUGGESTS</p><strong>{advice.title}</strong><p>{advice.text}</p></div>}
       <p className="review-scope">Weekly plan · {proposal.repeat?'Repeat block':'Next block'}</p><h1>{review.name}</h1><p>{proposal.totalWeeks} weeks{proposal.plannedDeloadWeek?` · Deload Week ${proposal.plannedDeloadWeek}`:''}</p>
       <div className="block-next-content"><h2 className="eyebrow">{proposal.changes.length?'REVIEW CHANGES':'KEEPING THE STRUCTURE'}</h2>
       {!proposal.changes.length && <p>Keep your current exercises and targets.</p>}
@@ -66,8 +107,10 @@ export function BlockReviewSheet({state,update,close,Header,blockId,onBack}) {
         <p className="block-first-workout">First workout: <time dateTime={proposal.startDate}>{firstWorkout}</time></p>
         {active && <p role="status">Finish the active workout before starting the next block.</p>}
         {error && <p role="alert">{error}</p>}
-        {reviewBlocked && <button className="text-button" onClick={()=>prepare(proposal.repeat)}>REVIEW AGAIN</button>}
-        <button className="button primary" disabled={active || reviewBlocked} onClick={apply}>{error && persistenceFailed?'TRY AGAIN':'CONFIRM NEXT BLOCK'}</button><button className="button quiet" onClick={close}>CANCEL</button></SheetActionFooter>
+        {reviewBlocked && <button className="text-button" onClick={()=>prepare(proposal.repeat,proposal.coachMode)}>REVIEW AGAIN</button>}
+        <button className="button primary" disabled={active || reviewBlocked} onClick={()=>apply()}>{error && persistenceFailed?'TRY AGAIN':'CONFIRM NEXT BLOCK'}</button>
+        {Editor && <button className="button secondary" disabled={active||reviewBlocked} onClick={()=>edit(true)}>EDIT PLAN</button>}
+        <button className="button quiet" onClick={close}>CANCEL</button></SheetActionFooter>
     </>}
     {step==='replacement' && <><p className="eyebrow">BASE GYM EQUIPMENT</p><h1>Replace {change?.name}</h1><p>Only compatible choices are listed. The replacement uses its own working-weight history.</p><SearchInput className="text-answer" type="search" aria-label="Search next-block replacements" placeholder="Search exercises" value={query} onChange={event=>setQuery(event.target.value)} onClear={()=>setQuery('')}/><div className="adjust-option-list">{candidates.map(item=><button className="choice-row" key={item.id} onClick={()=>{setChoices(c=>({...c,[replacementId]:item.id}));back();}}><strong>{item.name}</strong></button>)}</div>{!candidates.length && <p>No compatible replacement matches this search. Keep the current exercise.</p>}</>}
     {error && step==='summary' && <p role="alert">{error}</p>}

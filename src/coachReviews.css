@@ -1,0 +1,53 @@
+.coach-review-links, .coach-nudge > div, .memory-value, .memory-limit, .memory-limit label, .coach-locks label {
+  display: flex; align-items: center; gap: 12px;
+}
+.coach-review-links { margin-block: 4px 12px; gap: 22px; flex-wrap: wrap; }
+.coach-review-links .text-button, .coach-nudge .text-button, .coach-review-sheet .text-button,
+.coach-block-advice .text-button { font-size: 14px; min-height: 44px; margin: 0; padding: 0; color: var(--rook-accent-text); }
+.coach-nudge .text-button + .text-button, .memory-value .text-button { color: var(--rook-secondary); }
+.coach-nudge > div { gap: 24px; }
+.coach-nudge > strong { display: block; font-size: 15px; line-height: 1.4; }
+.coach-nudge .eyebrow, .coach-block-advice .eyebrow, .coach-comparison .eyebrow { color: var(--rook-accent-text); margin: 0 0 8px; }
+.coach-review-sheet { overflow-wrap: anywhere; }
+.coach-review-sheet section { padding: 16px 0; border-top: 1px solid var(--rook-border); }
+.coach-review-sheet .rook-search-field input.text-answer { height: 50px; min-height: 50px; margin: 0; }
+.coach-review-sheet .rook-search-field { margin: 6px 0 0; }
+.coach-review-sheet section > .review-details { margin: 0; }
+.coach-review-sheet section > .review-details summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; }
+.coach-review-sheet h1 { margin: 8px 0 14px; font-size: 26px; }
+.coach-review-sheet h2 { font-size: 19px; margin: 0 0 10px; }
+.coach-review-sheet p:not(.eyebrow), .coach-block-advice p:not(.eyebrow), .coach-locks p, .coach-comparison p:not(.eyebrow) {
+  font-size: 15px; line-height: 1.45; color: var(--rook-secondary); margin: 6px 0 12px;
+}
+.coach-review-sheet p[role="alert"] { color: var(--rook-error-text); }
+.coach-review-sheet .button { margin: 8px 0; }
+.coach-review-sheet .coach-plan-days button { flex: 1 0 40%; }
+.memory-value, .memory-limit { justify-content: space-between; font-size: 15px; min-height: 36px; }
+.memory-limit { margin-top: 8px; flex-wrap: wrap; }
+.memory-limit select, .memory-limit input {
+  background: var(--rook-surface); color: var(--rook-text); height: 46px; border-radius: 12px;
+  padding: 0 10px; border: 1px solid var(--rook-control-border); width: 82px; font-size: 16px;
+}
+.memory-limit input { width: 74px; }
+.memory-limit label { margin: 0; gap: 6px; color: var(--rook-secondary); font-size: 14px; }
+.memory-limit .text-button { min-width: 46px; }
+.coach-block-advice, .coach-comparison {
+  padding: 14px; border-radius: 16px; background: var(--rook-surface); border: 1px solid var(--rook-border);
+  margin: 14px 0; color: var(--rook-text); min-width: 0;
+}
+.coach-block-advice { padding-bottom: 6px; }
+.coach-block-advice p:not(.eyebrow) { margin-bottom: 0; }
+.coach-delta {
+  display: grid; grid-template-columns: minmax(0,1fr) 32px 16px 32px; text-align: right;
+  font-variant-numeric: tabular-nums; align-items: center; gap: 6px; padding: 5px 0; font-size: 14px;
+}
+.coach-delta span:first-child { text-align: left; }
+.coach-delta span:not(:first-child) { color: var(--rook-secondary); }
+.coach-locks label { min-height: 44px; line-height: 1.35; font-size: 15px; margin: 0; color: var(--rook-text); padding: 4px 0; }
+.coach-locks input[type="checkbox"] { width: 19px; height: 19px; flex: none; margin: 0; accent-color: var(--rook-accent-text); }
+.coach-locks .review-details, .coach-comparison .review-details { margin: 0; padding: 0; }
+.coach-locks .review-details summary, .coach-comparison .review-details summary {
+  display: flex; justify-content: space-between; align-items: center; min-height: 44px; font-size: 14px;
+  color: var(--rook-accent-text); line-height: 1.35;
+}
+.coach-locks { border-bottom: 1px solid var(--rook-border); padding-bottom: 6px; margin-bottom: 12px; }

@@ -69,17 +69,17 @@ it('B deeper Data → diagnostics → active Profile skips the intermediate Data
   mount(); click(host.querySelector('[data-profile-area="data"]')); click(host.querySelector('[data-profile-area="diagnostics"]'));
   click(tab('profile')); atRoot(); expect(host.textContent).not.toContain('Storage diagnostics');
 });
-it('B/L expanded Edit plan → active Profile uses its existing dirty guard once, then reaches root', () => {
+it('B/L expanded Edit plan → active Profile uses its existing dirty guard once, then reaches root', async () => {
   mount(); program(); act(() => setRoute({editPlan: {fullscreen: true}})); settle();
   const editor = host.querySelector('.edit-plan-screen'); expect(editor).not.toBeNull();
   const input = editor.querySelector('input[aria-label="Weekly plan name"]');
   act(() => {Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Unsaved workout name'); input.dispatchEvent(new Event('input', {bubbles: true}));});
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const before = JSON.stringify(current);
-  click(tab('profile')); expect(confirm).toHaveBeenCalledWith('Discard unsaved plan changes?');
+  await act(async()=>click(tab('profile'))); expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Discard changes?'));
   expect(host.querySelector('.edit-plan-screen')).not.toBeNull(); expect(input.value).toBe('Unsaved workout name');
   expect(JSON.stringify(current)).toBe(before);
-  confirm.mockReturnValue(true); click(tab('profile')); atRoot();
+  confirm.mockReturnValue(true); await act(async()=>click(tab('profile'))); atRoot();
   expect(confirm).toHaveBeenCalledTimes(2); expect(host.querySelector('.modal-layer')).toBeNull();
   expect(navigate).not.toHaveBeenCalled(); expect(JSON.stringify(current)).toBe(before);
 });

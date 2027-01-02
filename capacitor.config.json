@@ -1,0 +1,23 @@
+{
+  "appId": "com.rookstrength.rook",
+  "appName": "ROOK",
+  "webDir": "dist-ios",
+  "includePlugins": [
+    "@capacitor/app",
+    "@capacitor/browser",
+    "@capacitor/filesystem",
+    "@capacitor/haptics",
+    "@capacitor/share",
+    "@capacitor/status-bar"
+  ],
+  "ios": {
+    "scheme": "ROOK",
+    "contentInset": "never",
+    "loggingBehavior": "debug"
+  },
+  "plugins": {
+    "StatusBar": {
+      "overlaysWebView": true
+    }
+  }
+}

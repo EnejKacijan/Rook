@@ -87,6 +87,7 @@ export function validateAiInput(operation, payload, { admin = false } = {}) {
     if (value && typeof value === 'object') Object.values(value).forEach(item => inspect(item, depth + 1));
   };
   inspect(payload);
+  if(operation==='physique-review'&&payload.adultConfirmed!==true)throw new ApiError(400,'age-required','Adult confirmation is required.');
   if (operation === 'physique-review' && (!Array.isArray(payload.photos) || payload.photos.length < 1 || payload.photos.length > 3 ||
       payload.photos.some(photo => !/^data:image\/(?:jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(photo?.dataUrl || ''))))
     throw new ApiError(400, 'photos', 'Use up to three locally prepared photos.');

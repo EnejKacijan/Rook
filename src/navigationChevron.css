@@ -1,5 +1,12 @@
 .rook-navigation-chevron { display:block;width:18px;height:18px;flex:0 0 auto;pointer-events:none; }
 :where(.list-row) > .rook-navigation-chevron { color:var(--rook-secondary); }
+:is(.detail-header, .week-navigation, .month-calendar-toolbar, .workout-header) > button > .rook-navigation-chevron:only-child,
+.coach-conversation-back > .rook-navigation-chevron {
+  width: 22px; height: 22px; margin-inline: auto;
+}
+.back-chevron .rook-navigation-chevron { width: 16px; height: 16px; }
+.restriction-disclosure > i { display: inline-flex; gap: 4px; align-items: center; }
+.text-button > .rook-navigation-chevron { display: inline-block; vertical-align: middle; }
 
 /* Navigation rows keep one trailing indicator; action and selection rows omit it. */
 button.rook-menu-navigation {

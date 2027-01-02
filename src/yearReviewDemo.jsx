@@ -16,7 +16,7 @@ import './yearReviewDemo.css';
 
 const THEME_KEY = 'rook.year-review-demo.theme', DISMISS_KEY = 'rook.year-review.dismissed.v1';
 const params = new URLSearchParams(location.search);
-// ?today=2026-12-26 previews the live December review ("Your year so far").
+// ?today=2026-12-26 shows the published December recap.
 const TODAY = /^\d{4}-\d{2}-\d{2}$/.test(params.get('today') || '') ? params.get('today') : YEAR_REVIEW_DEMO_TODAY;
 
 function resetDismissals() {

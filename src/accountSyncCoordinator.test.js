@@ -200,7 +200,7 @@ describe('local-first account sync passes', () => {
   it('still blocks a genuine conflicting edit discovered after a revision retry', async () => {
     const storage = new MemoryStorage(), cloud = fakeCloud(), initial = state();
     expect((await run(storage, initial, cloud)).state).toBe('synced');
-    const other = workout('w1', 9), latest = state('profile-a', [workout('w1', 10)]), key = 'workouts:"w1"';
+    const other = {...workout('w1',9),startedAt:'2026-10-10'}, latest = state('profile-a', [{...workout('w1',10),startedAt:'2026-10-11'}]), key = 'workouts:"w1"';
     const racing = { ...cloud, async write(...args) {
       const entity = syncEntities(state('profile-a', [other])).get(key);
       await cloud.write('auth-a', 'profile-a', { key, entity, operation: 'upsert', baseRevision: 1 }, 'another-device');
@@ -208,7 +208,8 @@ describe('local-first account sync passes', () => {
     } };
     expect(await run(storage, latest, racing, { generation: 2 })).toMatchObject({ state: 'retry', category: 'cloud-changed' });
     const writes = cloud.calls.write;
-    expect(await run(storage, latest, cloud, { generation: 2 })).toMatchObject({ state: 'needs-attention', category: 'concurrent-entity-change' });
+    expect(await run(storage, latest, cloud, { generation: 2 })).toMatchObject({ state: 'needs-attention', category: 'concurrent-entity-change',
+      comparison:{device:{count:1,last:'2026-10-11'},cloud:{count:1,last:'2026-10-10'}} });
     expect(cloud.calls.write).toBe(writes);
     expect(cloud.records.get(key).value).toEqual(other);
     expect(latest.workouts[0].exercises[0].sets[0].reps).toBe(10);

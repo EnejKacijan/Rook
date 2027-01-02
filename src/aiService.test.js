@@ -389,7 +389,7 @@ Use double progression.`;
         };
       }),
     );
-    const result = await AIService.reviewPhysique(stateWithPlan().profile, [
+    const result = await AIService.reviewPhysique({...stateWithPlan().profile,ageRange:'18–29'}, [
       { angle: "front", dataUrl: "data:image/jpeg;base64,abc" },
     ]);
     expect(result.suggestions.map((item) => item.label)).toEqual([
@@ -427,7 +427,7 @@ Use double progression.`;
             },
       ),
     );
-    const result = await AIService.reviewPhysique(stateWithPlan().profile, [
+    const result = await AIService.reviewPhysique({...stateWithPlan().profile,ageRange:'18–29'}, [
       { angle: "side", dataUrl: "data:image/jpeg;base64,abc" },
     ]);
     expect(result.status).toBe("insufficient");

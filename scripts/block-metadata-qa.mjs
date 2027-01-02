@@ -20,7 +20,7 @@ for (const width of [320, 390, 430]) for (const appearance of ['light', 'dark'])
   assert.match(await row.innerText(), /Week 1 of 6 · Base week/);
   const chevron = row.locator('.today-block-chevron');
   assert.equal(await chevron.getAttribute('aria-hidden'), 'true');
-  assert.equal(await chevron.innerText(), '›');
+  assert.equal(await chevron.locator('path').count(), 1);
   const preserved = await row.evaluate(e => {
     const icon = e.querySelector('.today-block-chevron');
     const measure = () => [e.getBoundingClientRect().height, e.nextElementSibling.getBoundingClientRect().top];

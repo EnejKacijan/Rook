@@ -158,7 +158,7 @@ try {
       const panel=page.locator('.replace-sheet');await checkQueries(page,panel,`replace-${width}`);
       await page.evaluate(()=>window.qaViewport(330,60));await checkQueries(page,panel,`replace-${width}-keyboard`);
       if(width===320){await panel.getByRole('searchbox').fill('pist');await page.screenshot({path:`${out}/after-replace-keyboard-320.png`});}
-      await page.getByRole('button',{name:'‹ Compatible options',exact:true}).click();
+      await page.getByRole('button',{name:'Compatible options',exact:true}).click();
       assert.equal(await panel.evaluate(el=>el.classList.contains('exercise-search-sheet')),false);
       assert.equal(await page.locator('.modal-layer').evaluate(el=>el.style.top),'');
       await page.getByRole('button',{name:'Search all exercises',exact:true}).click();await checkQueries(page,panel,`replace-${width}-reentry`);

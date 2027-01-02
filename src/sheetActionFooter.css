@@ -59,10 +59,11 @@
 /* overflow:hidden still permits scrollIntoView to pan a backdrop. This layer
    must not become a second scroll owner when a picker result receives focus. */
 :root .modal-layer:has(> .has-anchored-plan-footer) { overflow: clip; }
-:root .scratch-editor-screen.has-anchored-plan-footer { position: fixed; inset-inline: 0; top: 0; }
-/* These editors also run inside a modal. While the keyboard is open the
-   contained layer owns viewport positioning; fixed top:0 would ignore its pan. */
-:root .modal-layer > .scratch-editor-screen.has-anchored-plan-footer[data-sheet-keyboard-open] {
+/* Only the standalone first-run editor owns the viewport. The shorter
+   replacement sheet stays bottom-aligned in its layer, including during
+   keyboard opening, panning and dismissal. */
+:root :not(.modal-layer) > .scratch-editor-screen.has-anchored-plan-footer { position: fixed; inset-inline: 0; top: 0; }
+:root .modal-layer > .scratch-editor-screen.has-anchored-plan-footer {
   position: relative;
   top: auto;
   inset-inline: auto;

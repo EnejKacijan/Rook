@@ -62,6 +62,15 @@ function syncRetryMessage(attempt) {
   return 'Sync couldn’t finish. See Sync information for the issue code.';
 }
 
+function SyncComparison({comparison}){
+  const summary=({count,last})=>count+' '+(count===1?'workout':'workouts')+(last?' · Last '+last:'');
+  return <section className="account-sync-comparison" aria-label="Saved workouts">
+    <strong>These copies differ</strong>
+    <dl>{[['This device',comparison.device],['Cloud',comparison.cloud]].map(([label,stats])=>
+      <div key={label}><dt>{label}</dt><dd>{summary(stats)}</dd></div>)}</dl>
+    <small>Changes are paused. Back up this device before trying again.</small>
+  </section>;
+}
 function AccountSyncInformation({sync}) {
   const current = sync?.state === 'synced' && sync.pendingCount === 0;
   const lastSync = sync?.lastSuccessAt ? new Date(sync.lastSuccessAt) : null;
@@ -79,6 +88,7 @@ export function accountSyncStatus(sync) {
     case 'syncing': case 'connecting': case 'retry': return 'Syncing…';
     case 'offline': return sync.linked ? 'Sync needs attention · offline' : 'Offline · saved on this device';
     case 'auth-unavailable': return 'Account connection needs attention';
+    case 'local-only': return 'Account deleted · local data only';
     case 'not-configured': return sync.category === 'rollout-off' ? 'Cloud backup is not available yet' : 'Cloud backup is not configured';
     case 'signed-out': return 'Signed out · data stays on this device';
     case 'waiting-for-training': return 'Ready when you start training';
@@ -86,6 +96,7 @@ export function accountSyncStatus(sync) {
   }
 }
 
+import { DeleteAccount } from './DeleteAccount.jsx';
 export function AccountSyncPanel({ sync, displayName, Modal, backgroundRef, onBackup }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [collision, setCollision] = useState(false);
@@ -119,6 +130,7 @@ export function AccountSyncPanel({ sync, displayName, Modal, backgroundRef, onBa
   const retryMessage = syncRetryMessage(retryResult);
   return <section ref={panelRef} className="account-sync-panel" aria-label="Account and sync" aria-busy={busy}>
     <div className="account-sync-summary">
+      <small>Only on this device · workout photos, Coach conversations and memory. Transfer them with Back up ROOK.</small>
     {typeof displayName === 'string' && displayName.trim() && <p className="account-sync-name">{displayName.trim()}</p>}
     <p className="account-sync-identity">{sync?.linked && sync?.email ? sync.email : sync?.state === 'synced' && sync.pendingCount === 0 ? 'Cloud copy for this device' : 'Your ROOK training data'}</p>
     <div className="account-sync-status-line">
@@ -129,9 +141,10 @@ export function AccountSyncPanel({ sync, displayName, Modal, backgroundRef, onBa
       </ProfileInformation>
     </div>
     {sync?.state === 'not-configured' && <small>{sync.category === 'rollout-off' ? 'Cloud backup is not enabled in this build. Keep a ROOK backup file.' : 'Keep a ROOK backup file until cloud setup is complete.'}</small>}
-    {!retrying && sync?.state === 'needs-attention' && <small>Your saved data on this device is unchanged. Keep a ROOK backup file while this is reviewed.</small>}
-    {sync?.linked && !(sync?.state === 'synced' && sync.pendingCount === 0) && <small>Cloud backup still needs to finish; your data stays on this device.</small>}
-    {!sync?.linked && sync?.state === 'synced' && <small>This cloud copy is not linked to Google or email. You cannot restore it by signing in until you link an account below.</small>}
+    {!retrying && sync?.state==='needs-attention' && !sync.locked && sync.comparison && <SyncComparison comparison={sync.comparison}/>}
+    {!retrying && sync?.state === 'needs-attention' && !sync.comparison && <small>Your saved data on this device is unchanged. Keep a ROOK backup file while this is reviewed.</small>}
+    {sync?.linked && !sync.comparison && !(sync?.state === 'synced' && sync.pendingCount === 0) && <small>Cloud backup still needs to finish; your data stays on this device.</small>}
+    {!sync?.linked && sync?.state === 'synced' && <small>This cloud copy is not linked to a sign-in method. You cannot restore it by signing in until you link an account below.</small>}
     </div>
     {(retrying || syncNeedsReview(sync)) && (sync.retrySync || onBackup) && <div className="account-sync-recovery-actions">
       {sync.retrySync && <button type="button" className="button secondary" disabled={busy || retrying} onClick={sync.retrySync}>{retrying ? 'Retrying…' : 'Retry sync'}</button>}
@@ -145,8 +158,8 @@ export function AccountSyncPanel({ sync, displayName, Modal, backgroundRef, onBa
       onConfirm={()=>act(sync.confirmPasswordAccount,true)}
       onCancel={()=>{setAddingPassword(false);requestAnimationFrame(()=>passwordTrigger.current?.focus());}}/>}
     {passwordAdded&&<p className="account-password-added" role="status">You can now sign in with Google or email.</p>}
-    {sync?.state !== 'not-configured' && !sync?.linked && !collision && !sync?.providers?.some(id=>id!=='google.com') && <button type="button" className="list-row" disabled={busy || !sync?.canSecure} onClick={() => act(sync.secureWithGoogle)}><span><strong>Create account with Google</strong><small>Link this profile to Google so you can restore it on another device. Your training data stays here.</small></span></button>}
-    {sync?.state !== 'not-configured' && !sync?.linked && !collision && sync?.providers?.some(id=>id!=='google.com') && <>
+    {!['not-configured','local-only'].includes(sync?.state) && !sync?.linked && !collision && (sync?.providers??['google.com']).includes('google.com') && !sync?.providers?.some(id=>id!=='google.com') && <button type="button" className="list-row" disabled={busy || !sync?.canSecure} onClick={() => act(sync.secureWithGoogle)}><span><strong>Create account with Google</strong><small>Link this profile to Google so you can restore it on another device. Your training data stays here.</small></span></button>}
+    {!['not-configured','local-only'].includes(sync?.state) && !sync?.linked && !collision && sync?.providers?.some(id=>id!=='google.com') && <>
       <AccountAccessOptions providers={sync.providers} busy={busy} disabled={!sync?.canSecure} registrationOnly
         onEmail={sync.registerWithEmail?details=>act(()=>sync.registerWithEmail(details),true):undefined} getPasswordRequirements={sync.getRegistrationPasswordRequirements}
         onChoose={id=>act(id==='google.com'?sync.secureWithGoogle:()=>sync.secureWithProvider(id))}/>
@@ -155,9 +168,10 @@ export function AccountSyncPanel({ sync, displayName, Modal, backgroundRef, onBa
     {collision && <div className="account-sync-collision" role="status">
       <p>This account already has a ROOK profile. Your current training data is unchanged; ROOK will not merge the profiles automatically.</p>
       <button type="button" className="button secondary" disabled={busy} onClick={() => { setCollision(false); setError(''); }}>KEEP THIS PROFILE</button>
-      <button type="button" className="button quiet" disabled={busy || !sync?.canSecure} onClick={() => act(sync.secureWithGoogle)}>TRY A DIFFERENT GOOGLE ACCOUNT</button>
+      {(sync.providers??['google.com']).includes('google.com') && <button type="button" className="button quiet" disabled={busy || !sync?.canSecure} onClick={() => act(sync.secureWithGoogle)}>TRY A DIFFERENT GOOGLE ACCOUNT</button>}
     </div>}
     {sync?.linked && !sync?.locked && <button type="button" className="list-row account-sync-sign-out" ref={confirmTrigger} disabled={busy} onClick={() => setConfirmation('sign-out')}><span><strong>Sign out</strong><small>Your local data stays on this device</small></span></button>}
+    <DeleteAccount sync={sync} onBackup={onBackup} busy={busy} setBusy={setBusy}/>
     {sync?.separate && <button type="button" className="list-row" ref={savedTrigger} disabled={busy} onClick={() => setConfirmation('saved-profile')}><span><strong>Return to saved profile</strong><small>Sign in with the account that owns it</small></span></button>}
     {error && <p className="account-sync-error" role="alert">{error}</p>}
     {confirmation && <AccountConfirmation Modal={Modal}
@@ -204,7 +218,7 @@ export function AccountSyncLock({ sync, Modal }) {
     {step && createPortal(<Modal close={closeChoice} returnFocusRef={separateTrigger} backgroundRef={lockRef}>{requestClose =>
       <section ref={dialogRef} className="screen detail-screen account-confirm-sheet account-profile-choice" role="dialog" aria-modal="true" aria-labelledby="account-profile-choice-title" aria-busy={busy}>
         <header className="detail-header">
-          {step === 'local' ? <button type="button" className="detail-header-back" aria-label="Back to profile choices" disabled={busy} onClick={backToChoice}>‹</button> : <span/>}
+          {step === 'local' ? <button type="button" className="detail-header-back" aria-label="Back to profile choices" disabled={busy} onClick={backToChoice}><NavigationChevron direction="left" /></button> : <span/>}
           <button type="button" className="detail-header-close" aria-label="Close profile choices" disabled={busy} onClick={requestClose}>×</button>
         </header>
         <h1 id="account-profile-choice-title">{step === 'local' ? 'Start a separate ROOK profile?' : 'Use another ROOK profile'}</h1>

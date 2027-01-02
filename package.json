@@ -6,6 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:ios": "node scripts/ios-configure-native.mjs && vite build --mode ios --outDir dist-ios",
+    "ios:sync": "npm run build:ios && node scripts/ios-sync.mjs && npm run ios:check -- --synced",
+    "ios:check": "node scripts/ios-preflight.mjs",
+    "ios:open": "cap open ios",
     "preview": "vite preview",
     "start": "node --env-file-if-exists=.env server.mjs",
     "test": "vitest run",
@@ -15,6 +19,7 @@
     "test:watch": "vitest",
     "test:ui": "node scripts/functional-qa.mjs",
     "test:edge": "node scripts/edge-qa.mjs",
+    "qa:coach-plans": "node scripts/coach-plan-matrix.mjs && node scripts/coach-personalization-matrix.mjs",
     "qa:visual": "node scripts/visual-qa.mjs",
     "qa:personalization": "node scripts/personalization-audit.mjs",
     "qa:rest-day": "node scripts/rest-day-qa.mjs",

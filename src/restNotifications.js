@@ -1,9 +1,36 @@
 export const REST_NOTIFICATION_TITLE = "Rest complete";
 import { rookPlatform } from './platform.js';
+import {registerPlugin} from '@capacitor/core';
+const nativeRest=registerPlugin('RookRest');
+const available=()=>rookPlatform.isIOSNative && rookPlatform.hasPlugin('RookRest');
+let permission='default';
+export async function refreshRestPermission(){
+  if(!available())return;
+  try{permission=(await nativeRest.permission()).permission;}catch{permission='default';}
+}
+export function restQueue(plugin){
+  let pending=Promise.resolve(),version=0;
+  return endsAt=>{
+    const token=++version;
+    pending=pending.then(()=>{
+      if(token!==version)return;
+      return plugin.replace(Number.isFinite(endsAt)&&endsAt>Date.now()?{endsAt}:{});
+    }).catch(()=>false);
+    return pending;
+  };
+}
+const replaceRest=restQueue(nativeRest);
+export function syncNativeRest(endsAt){
+  if(available())return replaceRest(endsAt);
+}
+function nativeCapability(){
+  return {supported:true,permission,standalone:true,ios:true,reliableWhenClosed:true,mode:'ios-local'};
+}
 export const REST_NOTIFICATION_BODY = "Ready for your next set.";
 export const REST_NOTIFICATION_TAG = "rook-rest-complete";
 
 export function restNotificationCapability(scope = globalThis) {
+  if(available())return nativeCapability();
   const notification = scope?.Notification;
   const serviceWorker = scope?.navigator?.serviceWorker;
   const supported = !rookPlatform.isNative && Boolean(notification && serviceWorker);
@@ -26,6 +53,12 @@ export function restNotificationCapability(scope = globalThis) {
 }
 
 export async function requestRestNotificationPermission(scope = globalThis) {
+  if(available()){
+    try{
+      permission=(await nativeRest.request()).permission;
+      return {...nativeCapability(),outcome:permission};
+    }catch{return {...nativeCapability(),outcome:'error'};}
+  }
   const capability = restNotificationCapability(scope);
   if (!capability.supported) return { ...capability, outcome: "unsupported" };
   if (capability.permission === "granted") return { ...capability, outcome: "granted" };
@@ -47,6 +80,7 @@ export function restNotificationSettingCopy(capability) {
     return "Notifications aren’t available in this browser.";
   if (capability.permission === "denied")
     return "Blocked in device settings. ROOK won’t ask again.";
+  if(capability.mode==='ios-local')return capability.permission==='granted'?'Local alerts are scheduled for the end of each rest, even with your screen locked. Focus and notification settings apply.':'Allow on this iPhone or iPad to get rest reminders on the lock screen.';
   if (capability.permission === "granted")
     return "Best effort while ROOK is still running. Closing the app cancels local alerts.";
   if (capability.ios && !capability.standalone)

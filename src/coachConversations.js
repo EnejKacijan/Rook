@@ -25,7 +25,8 @@ export function pendingCoachWorkflows(state, id = state.activeCoachConversationI
       proposals.set(proposalId, entry.id);
     }
     if (cancelled || terminal.has(entry.actionResult?.status)) continue;
-    if (!reply || reply.combineRequest || reply.combineReviewRequired || reply.action) pending.set(entry.id, entry);
+    if (!reply || reply.combineRequest || reply.combineReviewRequired || reply.action ||
+        (reply.planChange && reply.planChange.step!=='cancelled')) pending.set(entry.id, entry);
     if (reply?.combineRequest || reply?.combineReviewRequired) clarification = entry.id;
   }
   return [...pending.values()];
@@ -57,7 +58,7 @@ export function cancelCoachWorkflows(state, id = state.activeCoachConversationId
   // Include superseded unaccepted candidates too: abandoning a revision must
   // not reveal an earlier proposal as newly pending after manual New chat.
   const ids = new Set(coachEntries(next, id).filter(entry => !terminal.has(entry.actionResult?.status) &&
-    (!entry.reply || entry.reply.action || entry.reply.combineRequest || entry.reply.combineReviewRequired)).map(entry => entry.id));
+    (!entry.reply || entry.reply.action || entry.reply.planChange || entry.reply.combineRequest || entry.reply.combineReviewRequired)).map(entry => entry.id));
   for (const entry of next.conversations || []) if (ids.has(entry.id)) {
     entry.coachWorkflowStatus = 'cancelled';
     if (entry.reply?.combineRequest || entry.reply?.combineReviewRequired || entry.reply?.action?.type === 'combine-workouts') entry.combineReviewCancelled = true;

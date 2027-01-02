@@ -24,6 +24,7 @@ import './standalonePageZoom.css';
 import './standalonePortrait.css';
 import './pressFeedback.css';
 import './uiReadability.css';
+import './releasePolish.css';
 
 // Set the installed-PWA policy before the first interactive app render.
 const releasePageZoom = bindStandalonePageZoom();

@@ -2,10 +2,11 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { ACCOUNT_SYNC_SCHEMA } from './accountSyncModel.js';
 import { activeProfileSlot } from './profileSlotKeys.js';
 import { rookPlatform } from './platform.js';
-import { createAccountProvider } from './accountProviders.js';
+import { nativeAppleAvailable, nativeGoogleAuthApi } from './nativeGoogleAuth.js';
+import { createAccountProvider, emailPasswordAvailable } from './accountProviders.js';
 
 export function firebaseConfigurationStatus() {
-  if (rookPlatform.isNative) return 'rollout-off';
+  if (rookPlatform.isNative && !nativeAppleAvailable() && !emailPasswordAvailable()) return 'rollout-off';
   // Public Firebase config alone must not activate an unverified account flow.
   if (import.meta.env?.VITE_ROOK_ACCOUNT_SYNC_ROLLOUT !== 'true') return 'rollout-off';
   const env = import.meta.env || {};
@@ -46,7 +47,7 @@ export async function getFirebaseSyncClient() {
     if (app.options.projectId !== config.projectId || app.options.appId !== config.appId) throw new Error('ROOK Firebase app configuration mismatch.');
     const auth = authApi.getAuth(app);
     const db = firestoreApi.getFirestore(app);
-    return { auth, db, authApi, firestoreApi };
+    return { auth, db, authApi: nativeGoogleAuthApi(authApi, auth), firestoreApi };
   })());
   const initialization = initializations.get(appName);
   try { return await initialization; }

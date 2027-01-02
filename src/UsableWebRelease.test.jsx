@@ -4,6 +4,8 @@ import {readFileSync,existsSync} from 'node:fs';
 import {expect,it} from 'vitest';
 import {ProgressionTipsPreference} from './ProgressionTipsPreference.jsx';
 import {availableAccountProviders} from './accountProviders.js';
+import {AccountProviderButtons} from './AccountProviderButtons.jsx';
+import {nativeGoogleAuthApi} from './nativeGoogleAuth.js';
 import {createReturningUserFixture} from './demoFixture.js';
 
 it('publishes only free progression visibility, without unfinished Detailed entry points or purchase code',()=>{
@@ -12,14 +14,20 @@ it('publishes only free progression visibility, without unfinished Detailed entr
   expect(html).toContain('Basic');expect(html).toContain('Off');expect(html).not.toMatch(/Detailed|ROOK Pro|paywall/i);
   const app=readFileSync('src/App.jsx','utf8');
   expect(app).not.toMatch(/DetailedProgression|progressionReviewRequest|Set-by-set review|\bonUnlock\s*=/);
-  for(const filename of ['DetailedProgressionAccess.jsx','DetailedProgressionPaywall.jsx','ProgressionReview.jsx','progressionReview.js','nativeGoogleAuth.js','aiTransport.js'])
+  for(const filename of ['DetailedProgressionAccess.jsx','DetailedProgressionPaywall.jsx','ProgressionReview.jsx','progressionReview.js'])
     expect(existsSync(`src/${filename}`)).toBe(false);
-  expect(existsSync('ios')).toBe(false);expect(existsSync('capacitor.config.json')).toBe(false);
+  expect(existsSync('ios/App/App.xcodeproj/project.pbxproj')).toBe(true);
+  expect(JSON.parse(readFileSync('capacitor.config.json','utf8')).webDir).toBe('dist-ios');
 });
 it('retains verified web Google and email choices while omitting unfinished Apple and native entry points',()=>{
   expect(availableAccountProviders({platform:{isNative:false},env:{VITE_ROOK_EMAIL_PASSWORD_ROLLOUT:'true'}})).toEqual(['google.com','password']);
-  for(const file of ['accountProviders.js','AccountProviderButtons.jsx','firebaseSyncClient.js'])
-    expect(readFileSync(`src/${file}`,'utf8')).not.toMatch(/apple\.com|signInWithApple|Continue with Apple|nativeGoogleAuth/);
+  const providers=availableAccountProviders({platform:{isNative:false},env:{VITE_ROOK_EMAIL_PASSWORD_ROLLOUT:'true',VITE_ROOK_NATIVE_ACCOUNT_SYNC_ROLLOUT:'true',VITE_ROOK_APPLE_SIGN_IN_ROLLOUT:'true'}});
+  const html=renderToStaticMarkup(<AccountProviderButtons providers={providers}/>);
+  expect(html).toContain('CONTINUE WITH GOOGLE');
+  expect(html).toContain('CONTINUE WITH EMAIL');
+  expect(html).not.toContain('Continue with Apple');
+  expect(availableAccountProviders({platform:{isNative:true,isIOSNative:true},env:{}})).toEqual([]);
   expect(readFileSync('netlify.toml','utf8')).toContain('VITE_ROOK_EMAIL_PASSWORD_ROLLOUT = "true"');
-  expect(readFileSync('src/firebaseSyncClient.js','utf8')).toContain('return { auth, db, authApi, firestoreApi }');
+  const webAuth={signInWithPopup:()=>{}};
+  expect(nativeGoogleAuthApi(webAuth,{})).toBe(webAuth);
 });

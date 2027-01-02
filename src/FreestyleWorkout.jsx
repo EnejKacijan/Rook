@@ -10,8 +10,20 @@ import { importedSessionTimeLabel } from './historicalSetSemantics.js';
 import { ExerciseNavigationButton } from './ExerciseNavigationButton.jsx';
 import { setTypeOf } from './advancedLogging.js';
 import {isDeloadWorkout} from './progressionHistory.js';
+import { LoggedWorkoutFacts } from './CompletedSessionOverview.jsx';
+import { workoutVisibleStatus } from './workoutStatusPresentation.js';
 
-export function FreestyleEntry({ state, update, setPage, setDetail, date, historyOnly = false, hideHistory = false, representedWorkoutId = null, tertiary = false, primary = false, noPlan = false }) {
+function completedWorkoutLabel(workout) {
+  if (workout.source === 'outside-app') return workoutVisibleStatus({workout});
+  if (workout.historicalImport?.version === 2) return `Imported · ${importedSessionTimeLabel(workout)}`;
+  const finished = new Date(workout.completedAt).toLocaleTimeString('en', {hour:'numeric',minute:'2-digit'});
+  if (workout.planWorkoutOrigin) return `From plan · ${finished}`;
+  const source = workout.savedWorkoutTemplateId ? 'Saved workout'
+    : workout.source === 'freestyle' ? 'Freestyle' : workout.source === 'repeat' ? 'Repeat' : 'Planned';
+  return `${source} · Finished ${finished}`;
+}
+
+export function FreestyleEntry({ state, update, setPage, setDetail, date, historyOnly = false, beforePlan = false, hideHistory = false, representedWorkoutId = null, tertiary = false, primary = false, noPlan = false }) {
   const [error, setError] = useState('');
   const today = date === isoDay();
   const records = hideHistory ? [] : completedWorkoutsForDate(state.workouts, date).filter(workout => workout.id !== representedWorkoutId);
@@ -29,10 +41,19 @@ export function FreestyleEntry({ state, update, setPage, setDetail, date, histor
       {!tertiary && !noPlan && <small>Choose exercises as you go. Your plan won’t change.</small>}
       {error && <p role="alert">{error}</p>}
     </>}
-    {records.length > 0 && <section className="today-completed-workouts" aria-label="Completed workouts">
-      {records.length > 1 && <div className="eyebrow">Completed workouts · {records.length}</div>}
-      {records.map(w => <ExerciseNavigationButton className="list-row" key={w.id} data-workout-id={w.id} onClick={() => setDetail({ completedWorkout: w.id })}><span>{w.name || 'Workout'}<small>{w.historicalImport?.version===2?`Imported · ${importedSessionTimeLabel(w)}`:<>{w.planWorkoutOrigin ? 'Extra · From plan' : w.savedWorkoutTemplateId ? 'Saved workout' : w.source === 'freestyle' ? 'Freestyle' : w.source === 'repeat' ? 'Repeat' : 'Planned'} · Finished {new Date(w.completedAt).toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' })}</>}</small></span><NavigationChevron/></ExerciseNavigationButton>)}
+    {records.length > 0 && <section className={`today-completed-workouts${beforePlan ? ' before-plan' : ''}`} aria-label="Completed workouts">
+      {records.length > 1 ? <div className="eyebrow">Completed workouts · {records.length}</div>
+        : beforePlan && <div className="eyebrow">Workout logged</div>}
+      {records.map(w => <ExerciseNavigationButton className="list-row" key={w.id} data-workout-id={w.id} onClick={() => setDetail({ completedWorkout: w.id })}>
+        <span className="logged-workout-copy">
+          <strong>{w.name || 'Workout'}</strong>
+          <small>{completedWorkoutLabel(w)}</small>
+          <LoggedWorkoutFacts workout={w} showImages={state.profile?.showExerciseImages !== false} />
+        </span>
+        <NavigationChevron />
+      </ExerciseNavigationButton>)}
     </section>}
+    {beforePlan && records.length > 0 && <div className="eyebrow planned-workout-label">Planned workout</div>}
   </div>;
 }
 

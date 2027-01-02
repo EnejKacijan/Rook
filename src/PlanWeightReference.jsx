@@ -26,7 +26,7 @@ function PlannedLoadInput({weight,units,label,commits,onCommit}){
 
 export function PlanWeightReference({exercise,workouts,slot,units,commits,onWeightsChange,onWeightChange,showHistory=true}){
   const [undo,setUndo]=useState(null);
-  const {rows,reusable}=planWeightHistory(workouts,exercise,slot);
+  const {rows,reusable}=planWeightHistory(showHistory?workouts:[],exercise,slot);
   const supportsLoads=supportsPlannedLoads(exercise);
   const current=loadValues(exercise.sets);
   const name=exerciseName(exercise),unit=weightUnit(units);
@@ -51,7 +51,20 @@ export function PlanWeightReference({exercise,workouts,slot,units,commits,onWeig
   const lastSets=latest?.sets.filter(set=>set.completed)||[];
   const lastSummary=lastSets.some(set=>set.rawImport?.version===2&&!['external','added','normal','bodyweight'].includes(set.rawImport.loadKind))
     ? weightLabel(lastSets.at(-1)) : summary(lastSets.map(set=>set.weight))|| (lastSets.length?weightLabel(lastSets.at(-1)):null);
-  const apply=value=>{setUndo(null);onWeightsChange(value);};
+  const canUndo=undo&&undo.ids.length===current.length&&undo.ids.every((id,index)=>
+    id===exercise.sets[index].id&&undo.after[index].weight===current[index].weight&&
+    undo.after[index].weightProvenance===current[index].weightProvenance);
+  const canUse=reusable?.some((weight,index)=>weight!==null&&current[index].weight!==weight);
+  const copyWeights=()=>{
+    const after=reusable.map((weight,index)=>weight===null?current[index]:{weight,weightProvenance:'explicit-plan'});
+    setUndo({before:current,after,ids:exercise.sets.map(set=>set.id)});
+    onWeightsChange(after);
+  };
+  const hint=!canUse?null
+    : reusable.includes(null)?'Sets without a logged weight will stay unchanged.'
+    : current.length>latest.sets.length?`Extra sets will use ${formatted(reusable.at(-1))}.`
+    : current.length<latest.sets.length?`Uses the first ${current.length===1?'set':current.length+' sets'}.`
+    : null;
   // Today's preparation shows its own Last workout card with a Use action.
   if(!supportsLoads&&(!latest||!showHistory))return null;
   return <section className="plan-editor-weight-reference" aria-label={`Weights for ${name}`}>
@@ -72,9 +85,10 @@ export function PlanWeightReference({exercise,workouts,slot,units,commits,onWeig
         </li>:null)}</ul>
       </div>)}</div>
     </AnimatedDetails>}
-    {undo?<button className="text-button" type="button" onClick={()=>apply(undo)}>Undo weight change</button>
-      : showHistory&&reusable?.some((weight,index)=>current[index].weight!==weight)&&<button className="text-button" type="button" onClick={()=>{
-        setUndo(current);onWeightsChange(reusable.map(weight=>({weight,weightProvenance:'explicit-plan'})));
-      }}>Use last logged weights</button>}
+    {canUndo?<button className="text-button" type="button" onClick={()=>{setUndo(null);onWeightsChange(undo.before);}}>Undo weight change</button>
+      : canUse?<>
+        <button className="text-button" type="button" onClick={copyWeights}>Use last logged weights</button>
+        {hint&&<small className="plan-weight-hint">{hint}</small>}
+      </>:reusable&&<small className="plan-weight-hint">Last logged weights in use</small>}
   </section>;
 }

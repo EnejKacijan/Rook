@@ -15,9 +15,10 @@ describe('year opening geometry', () => {
     expect(calendarSpacing(calendar.columns, 272)).toBeGreaterThanOrEqual(3);
   });
 
-  it('stops a live preview at today, so future days never join the numerals', () => {
+  it('leaves the final 14 days out of the numerals in regular and leap years', () => {
     const calendar = yearCalendar(2026);
-    expect(livedDays(calendar, 2026, '2026-12-26')).toBe(360);
+    expect(livedDays(calendar, 2026, '2026-12-17')).toBe(351);
+    expect(livedDays(yearCalendar(2024), 2024, '2024-12-17')).toBe(352);
     expect(livedDays(calendar, 2026, '2027-01-02')).toBe(365);
     expect(livedDays(calendar, 2026, null)).toBe(365);
   });

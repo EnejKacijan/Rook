@@ -76,7 +76,8 @@ it('F/K failed real send retains one entry; health retry and double click retry 
 it('I config missing shows an accurate recoverable state instead of offline', async () => {
   AIService.status.mockResolvedValueOnce({ available: false, reason: 'config_missing' }); await mount();
   expect(host.textContent).toContain('Coach is not enabled for this app'); expect(host.textContent).not.toContain('You’re offline');
-  await click('Try again'); expect(host.querySelector('textarea').disabled).toBe(false);
+  expect(host.textContent).not.toContain('Try again');
+  expect(host.textContent).toContain('Weekly check-in');
 });
 it('J background/foreground and tab revisit recover without reload', async () => {
   AIService.status.mockResolvedValueOnce({ available: false, reason: 'config_missing' }); await mount();

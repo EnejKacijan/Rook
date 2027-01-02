@@ -35,6 +35,19 @@ function mount() {
 function open(label) { act(() => button(label).focus()); click(button(label)); advance(400); }
 function unchanged() { expect(current).toEqual(initial); expect(updates).not.toHaveBeenCalled(); expect(navigate).not.toHaveBeenCalled(); }
 
+it('shows a single cardio title and returns to the standalone rest menu without starting a workout', () => {
+  act(() => root.render(<Detail detail={{restTraining:isoDay()}} state={initial}
+    update={updates} setPage={navigate} setDetail={vi.fn()} close={vi.fn()} />));
+  const cardio = [...host.querySelectorAll('.rest-training-option')].find(row => /light cardio/i.test(row.textContent));
+  click(cardio);
+  expect(host.querySelector('h2').textContent).toBe('Light cardio');
+  expect(host.querySelector('.detail-header strong').textContent).toBe('Optional session');
+  expect(host.querySelector('.settings-select > select').value).toBe('Walking');
+  expect(host.querySelector('.optional-control-field').textContent).toContain('Intensity');
+  click(host.querySelector('[aria-label="Back to rest day"]'));
+  expect(host.querySelector('.rest-training-option')).not.toBeNull();
+  expect(navigate).not.toHaveBeenCalled();
+});
 it('root exposes two semantic actions, with no individual activity/freestyle/Saved workouts launchers', () => {
   mount(); const actions = host.querySelector('.rest-day-actions');
   expect([...actions.querySelectorAll('button')].map(node => node.textContent)).toEqual(['Add optional activity', 'Train anyway']);
@@ -65,7 +78,7 @@ it.each([
 });
 it.each(['Light cardioEasy aerobic movement.', 'Mobility / recoveryGuided mobility and recovery.', 'ConditioningOptional cardio / conditioning work.'])('Back from %s returns to the chooser; dismiss returns to Today without writing', label => {
   mount(); open('Add optional activity'); click(button(label)); advance(400);
-  const back = dialog().querySelector('[aria-label="Back to optional activity"]') || button('‹ Back'); click(back); advance(400);
+  const back = dialog().querySelector('[aria-label="Back to optional activity"]'); click(back); advance(400);
   expect(dialog().getAttribute('aria-label')).toBe('Optional activity'); unchanged();
   click(dialog().querySelector('[aria-label="Close Optional activity"]')); advance(500);
   advance(32); // Focus restoration is scheduled after the animated modal unmount.

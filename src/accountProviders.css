@@ -1,4 +1,7 @@
 .account-provider-buttons { display: flex; flex-direction: column; gap: 12px; width: 100%; }
 .account-provider-buttons .button { width: 100%; min-height: 48px; margin-top: 0; white-space: normal; }
+.account-provider-buttons > .button.account-provider-apple { background: #fff; color: #000; border: 1px solid #000; text-transform: none; letter-spacing: normal; font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 17px; font-weight: 600; }
+.button.account-provider-apple:disabled { opacity: .5; }
+.account-apple-symbol { font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 1.25em; line-height: 1; margin-right: 8px; }
 .account-sync-panel > .account-provider-buttons { margin-top: 12px; }
 .account-sync-lock > .account-provider-buttons { margin-top: 20px; }

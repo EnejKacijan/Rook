@@ -300,7 +300,14 @@ export function bindTrainingReorder(root, {
       visual.set(element,unit===gesture.sourceUnit?{top:box.top+gesture.clientY-gesture.startY+gesture.scroller.scrollTop-gesture.scrollTopAtActivation,left:box.left}:box);
     }
     let applied=false;
-    flushSync(()=>{clearCandidate();if(wasActive&&commit&&gesture.targetIndex!==gesture.sourceIndex)applied=commitReorderRef.current?.(gesture);});
+    // A sibling gesture can cancel during React cleanup. Only a drop needs
+    // the new row order rendered synchronously before measuring its position.
+    if (commit) {
+      flushSync(()=>{
+        clearCandidate();
+        if(wasActive&&gesture.targetIndex!==gesture.sourceIndex)applied=commitReorderRef.current?.(gesture);
+      });
+    } else clearCandidate();
     if (wasActive) {
       suppressReorderClickUntil.current = performance.now() + 500;
       if(applied)feedback.drop();

@@ -1,3 +1,4 @@
+import { SettingsSelect } from './SettingsSelect.jsx';
 import React,{useEffect,useLayoutEffect,useImperativeHandle,useRef,useState} from 'react';
 import {flushSync} from 'react-dom';
 import {createPortal} from 'react-dom';
@@ -167,9 +168,9 @@ export function PreviousValuesHelper({state,update,exercise,set,prior:initialPri
         <h1 id="previous-values-title">Use previous values</h1>
         <p>{exerciseName(exercise)} · Set {index+1}</p>
         {gyms.length > 1 && <label className="exercise-history-filter">Use values from
-          <select value={sourceGym?.id} onChange={event => { setPickedGym(event.target.value); setError(''); }}>
+          <SettingsSelect value={sourceGym?.id} onChange={event => { setPickedGym(event.target.value); setError(''); }}>
             {gyms.map(gym => <option key={gym.id} value={gym.id}>{gym.name}</option>)}
-          </select>
+          </SettingsSelect>
         </label>}
         <div className="previous-values-source-card">{source}</div>
         {otherGym && <p>Machine loads can differ between gyms. Check the weight before using it.</p>}

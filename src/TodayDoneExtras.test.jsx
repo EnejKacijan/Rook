@@ -43,7 +43,7 @@ it('extra workouts and conditioning share one list under the hero, newest first'
   expect(extras.querySelector('.eyebrow').textContent).toBe('Also today · 3');
   const rows=[...extras.querySelectorAll('.today-done-extra')];
   expect(rows.map(row=>row.querySelector('strong').textContent)).toEqual(['Evening arms','Rower','Freestyle workout']);
-  expect(rows[0].querySelector('small').textContent).toMatch(/^Freestyle · \d+ min · 1 set$/);
+  expect(rows[0].querySelector('small').textContent).toMatch(/^Freestyle · \d+ min · 1 exercise · 1 set$/);
   expect(rows[1].querySelector('small').textContent).toBe('Conditioning · 20 min · Moderate');
   // The hero workout is never listed twice, and the old split lists are gone.
   expect(rows.some(row=>row.dataset.workoutId===s.workouts.find(w=>w.source!=='freestyle'&&w.completedAt.startsWith('2026-10-08'))?.id)).toBe(false);

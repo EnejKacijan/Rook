@@ -1,7 +1,36 @@
 import React, { forwardRef, useLayoutEffect, useState } from 'react';
-import { workoutSetSummary } from './domain.js';
+import { exerciseName, pluralize, workoutSetSummary } from './domain.js';
+import { exerciseArt } from './exerciseArt.js';
+import { ExerciseIllustration } from './ExerciseIllustration.jsx';
 import { workoutVisibleStatus } from './workoutStatusPresentation.js';
 import './completedSessionOverview.css';
+
+// A partly logged exercise belongs in the workout log, even when it didn't
+// earn a fully completed exercise in the finish summary.
+export function loggedSessionExercises(workout) {
+  return (workout?.exercises || []).filter(exercise => exercise.sets?.some(set => set.completed));
+}
+
+export function LoggedExerciseImage({ exercise }) {
+  const src = exerciseArt(exercise);
+  if (!src) return null;
+  return <ExerciseIllustration className="logged-exercise-art" src={src}
+    alt={exerciseName(exercise)} loading="lazy" decoding="async" />;
+}
+
+export function LoggedWorkoutFacts({ workout, showImages, imagesOnly = false }) {
+  if (workout.source === 'outside-app' || (imagesOnly && !showImages)) return null;
+  const exercises = loggedSessionExercises(workout);
+  if (!exercises.length) return null;
+  return <>
+    {!imagesOnly && <span className="logged-workout-counts">
+      {pluralize(exercises.length, 'exercise')} · {pluralize(workoutSetSummary(workout).completed, 'set')}
+    </span>}
+    {showImages && <span className="logged-workout-art">
+      {exercises.map((exercise, index) => <LoggedExerciseImage key={exercise.id || index} exercise={exercise} />)}
+    </span>}
+  </>;
+}
 
 // Presentation reads the saved record, never the current plan or estimates.
 export function completedSessionMetrics(workout) {

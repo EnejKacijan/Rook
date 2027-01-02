@@ -1,4 +1,8 @@
+import { isAdultProfile, privateAIRequest } from './aiPrivacy.js';
+import { aiFetch } from './aiTransport.js';
 import {coachCombineReply,combineRevisionContext} from './coachCombine.js';
+import {coachPlanReply,planChangeContext} from './coachPlanChange.js';
+import {memoryRequest,readCoachMemory} from './coachMemory.js';
 import { buildProgram } from './domain.js';
 import { aiAuthorizationHeaders } from './aiAuthorization.js';
 import { physiqueReviewUnavailableError } from './physiqueReviewFailure.js';
@@ -101,14 +105,15 @@ async function request(
       controller.signal.addEventListener('abort', aborted, { once: true });
       Promise.resolve().then(() => {
         if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-        return aiAuthorizationHeaders();
+        return aiAuthorizationHeaders(operation,controller.signal);
       }).then(resolve, reject).finally(() => controller.signal.removeEventListener('abort', aborted));
     });
     if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-    const response = await fetch("/api/ai", {
+    const response = await aiFetch("/api/ai", {
+      nativeTimeoutMs: timeoutMs,
       method: "POST",
       headers: { "content-type": "application/json", ...authorization },
-      body: JSON.stringify({ operation, payload }),
+      body: privateAIRequest(operation, payload),
       signal: controller.signal,
     });
     const body = await response.json().catch(() => ({}));
@@ -1763,7 +1768,7 @@ async function runPlanGeneration(
   const status = await AIService.status();
   if (!status.available)
     throw new Error(
-      "AI plan generation is not configured. Add a valid OpenAI API key and try again.",
+      status.reason==='config_missing' ? "AI plan generation is not configured. You can build a plan manually." : "Plan suggestions are temporarily unavailable. Try again later or build a plan manually.",
     );
   let failure = null;
   const variationSeed = expertReview
@@ -1802,7 +1807,8 @@ async function runPlanGeneration(
       };
     } catch (error) {
       failure = error;
-      if (/took too long|not configured/i.test(error.message || ""))
+      if (['ai-declined','sign-in-required','auth-failed','email-verification-required','ai-disabled'].includes(error?.code) ||
+        [401,403,429].includes(error?.status) || /took too long|not configured/i.test(error.message || ""))
         throw error;
     }
   }
@@ -1821,7 +1827,7 @@ export const AIService = {
   },
   async expertLabStatus() {
     try {
-      const response = await fetch("/api/expert-lab/status", {
+      const response = await aiFetch("/api/expert-lab/status", {
         cache: "no-store",
         headers: await aiAuthorizationHeaders(),
       });
@@ -1832,7 +1838,7 @@ export const AIService = {
     }
   },
   async saveExpertFeedback(feedback) {
-    const response = await fetch("/api/expert-feedback", {
+    const response = await aiFetch("/api/expert-feedback", {
       method: "POST",
       headers: { "content-type": "application/json", ...await aiAuthorizationHeaders() },
       body: JSON.stringify(feedback),
@@ -1846,7 +1852,8 @@ export const AIService = {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
     try {
-      const response = await fetch("/api/ai/status", {
+      const response = await aiFetch("/api/ai/status", {
+        nativeTimeoutMs: 10000,
         signal: controller.signal,
         cache: "no-store",
         headers: { accept: "application/json" },
@@ -1932,6 +1939,7 @@ export const AIService = {
     });
   },
   async reviewPhysique(profile, photos) {
+    if(!isAdultProfile(profile))throw Object.assign(new Error('Choose your training priorities manually. Online photo review requires an adult profile.'),{code:'age-required'});
     const prepared = (photos || [])
       .filter(
         (photo) =>
@@ -1945,6 +1953,7 @@ export const AIService = {
     const data = await request(
       "physique-review",
       {
+        adultConfirmed:true,
         profileContext: { goal: profile.goal, experience: profile.experience },
         photos: prepared,
       },
@@ -2059,6 +2068,21 @@ export const AIService = {
       state.conversations.filter(entry => (entry.conversationId || 'legacy') === state.activeCoachConversationId),
     );
     const selectedDay=combineOptions.requestContext?resolveCoachDayContext(state,combineOptions.requestContext):null;
+    if(!selectedDay && !combineOptions.selection){
+      const localOnly=!!combineOptions.planOnly;
+      const memory=memoryRequest(message,responseLanguage);
+      if(memory){
+        const combined=coachPlanReply(state,message,{language:responseLanguage,localOnly,lockedIds:combineOptions.lockedIds});
+        if(combined?.planChange?.step==='availability')return combined;
+        if(!combined?.planChange || !/\b(ppl|upper[ /-]+lower|split|plan|razpored|program)\b/i.test(message))return memory;
+        return {...combined,memorySuggestion:memory.memorySuggestion,sl:combined.planChange.sl};
+      }
+      const proposal=coachPlanReply(state,message,{language:responseLanguage,localOnly,lockedIds:combineOptions.lockedIds});
+      if(proposal)return proposal;
+      if(localOnly)return {source:'plan-builder',action:null,text:responseLanguage==='Slovenian'
+        ?'Lokalno lahko spremenim tedenski plan. Napiši želeni razpored, recimo PPL za 3 dni, ali me prosi za predlog.'
+        :'Local planning supports changes to your weekly plan. Try “Switch to PPL 3 days a week” or “Suggest a new split”.'};
+    }
     const reuse=coachWorkoutReuseReply(state,message,{requestContext:combineOptions.requestContext,language:responseLanguage});
     if(reuse)return reuse;
     const explicitDate=/\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}\b/i.test(message);
@@ -2082,7 +2106,8 @@ export const AIService = {
       const payload = {
         message,
         responseLanguage,
-        context: {...coachContext(state),...(selectedDay?{selectedDay}:{}),combineRevisionContext:combineRevisionContext(state),combineSessions:flexibleSessions(state).map(s=>({id:s.logicalSessionId,name:s.workout.name,date:s.scheduledDate,status:s.status}))},
+        ...(!selectedDay && planChangeContext(state) && {pendingPlanChange:planChangeContext(state)}),
+        context: {...coachContext(state),...(state.coachMemory?{coachMemory:readCoachMemory(state.coachMemory)}:{}),...(selectedDay?{selectedDay}:{}),combineRevisionContext:combineRevisionContext(state),combineSessions:flexibleSessions(state).map(s=>({id:s.logicalSessionId,name:s.workout.name,date:s.scheduledDate,status:s.status}))},
         deterministicAnalysis:
           deterministic.source === "offline" ? null : deterministic,
       };
@@ -2093,6 +2118,13 @@ export const AIService = {
           previousLanguageMismatch: `The previous reply was not in ${responseLanguage}. Rewrite the answer and any explanation entirely in ${responseLanguage}.`,
         });
       data.text = normalizeCoachText(data.text);
+      if(data.action?.type==='redesign-week'){
+        const change=!selectedDay && coachPlanReply(state,message,{language:responseLanguage,action:data.action});
+        if(!change)return {source:'validated-fallback',action:null,text:responseLanguage==='Slovenian'
+          ?'Kateri razpored želiš za redni tedenski plan? Za spremembo celotnega plana odstrani morebitni izbrani dan.'
+          :'Which split would you like for your recurring week? Remove any selected day to change the whole plan.'};
+        return {...change,...(change.planChange?.step==='review' && data.text && {text:data.text})};
+      }
       const exactReuse=coachWorkoutReuseReply(state,message,{requestContext:combineOptions.requestContext,proposedAction:data.action,language:responseLanguage});
       if(exactReuse)return exactReuse;
         if(selectedDay&&['combine-workouts','revise-combined-workout'].includes(data.action?.type))return {text:responseLanguage==='Slovenian'?'Za združevanje odpri možnost Combine two workouts, kjer lahko pregledaš oba točna treninga.':'Open Combine two workouts to select and review both exact sessions.',action:null,source:'validated-fallback'};

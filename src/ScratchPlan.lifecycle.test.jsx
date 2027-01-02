@@ -38,14 +38,22 @@ it('preserves an untouched draft and supports a setup-name-only change without r
  expect(editor()).toBe(surface);expect(field.isConnected).toBe(true);expect(surface.querySelector('[aria-label="Weekly plan name"]').value).toBe('Renamed week');
  await click('Back to plan setup',surface);expect(setup().querySelector('input').value).toBe('Renamed week');expect(window.confirm).not.toHaveBeenCalled();
 });
-it('requires explicit discard for changed days, leaves the draft intact when rejected, and only rebuilds after acceptance',async()=>{
+it('keeps existing work when adding a day and confirms removal of only the affected days',async()=>{
  await begin();const surface=editor();await fill(surface.querySelector('[aria-label="Mon workout name"]'),'Meaningful work');
+ const monday=surface.querySelector('[data-reorder-workout-section]');
  await click('Back to plan setup',surface);await click('Fri',setup());await click('CONTINUE',setup());
- expect(window.confirm).toHaveBeenCalledOnce();expect(setup()).not.toBeNull();expect(editor()).toBe(surface);
- await click('Fri',setup());await click('CONTINUE',setup());expect(editor()).toBe(surface);expect(surface.querySelector('[aria-label="Mon workout name"]').value).toBe('Meaningful work');
- await click('Back to plan setup',surface);await click('Wed',setup());window.confirm.mockReturnValue(true);await click('CONTINUE',setup());
- expect(editor()).not.toBe(surface);expect(surface.isConnected).toBe(false);expect(editor().querySelectorAll('[data-reorder-workout-section]')).toHaveLength(1);
- expect(editor().querySelector('[aria-label="Mon workout name"]').value).toBe('Mon Workout');
+ expect(window.confirm).not.toHaveBeenCalled();expect(editor()).toBe(surface);expect(monday.isConnected).toBe(true);
+ expect(surface.querySelectorAll('[data-reorder-workout-section]')).toHaveLength(3);
+ await click('Back to plan setup',surface);await click('Wed',setup());await click('CONTINUE',setup());
+ expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Wed'));expect(setup()).not.toBeNull();
+ expect(surface.querySelectorAll('[data-reorder-workout-section]')).toHaveLength(3);
+ window.confirm.mockReturnValue(true);await click('CONTINUE',setup());
+ expect(editor()).toBe(surface);expect(surface.querySelectorAll('[data-reorder-workout-section]')).toHaveLength(2);
+ expect(surface.querySelector('[aria-label="Wed workout name"]')).toBeNull();
+ expect(surface.querySelector('[aria-label="Mon workout name"]').value).toBe('Meaningful work');
+ await click('Back to plan setup',surface);await click('Mon',setup());await click('Tue',setup());await click('CONTINUE',setup());
+ expect(monday.querySelector('[aria-label="Tue workout name"]').value).toBe('Meaningful work');
+ expect(window.confirm).toHaveBeenCalledTimes(2);
 });
 it('does not overload leaving setup with silent discard of meaningful editor work',async()=>{
  await begin();await fill(editor().querySelector('[aria-label="Mon workout name"]'),'Keep me');await click('Back to plan setup',editor());

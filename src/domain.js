@@ -2745,24 +2745,21 @@ function validRotationStartDate(program) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) &&
     isoDay(new Date(`${value}T12:00:00`)) === value ? value : null;
 }
-function rotatingWorkoutForDate(program, scheduledDate) {
+// One full calendar week advances the rotation by exactly one full sequence.
+// Both the calendar and Edit plan need the same weekday → workout mapping.
+export function weeklyWorkoutSlots(program) {
   const startDate = validRotationStartDate(program);
-  const targetDate = isoDay(scheduledDate);
-  if (!startDate || targetDate < startDate)
-    return null;
+  if (!startDate || program.weekdaysPinned) return program.days;
   const sequence = [...(program?.days || [])].sort(
     (a, b) => WEEKDAYS.indexOf(a.weekday) - WEEKDAYS.indexOf(b.weekday),
   );
-  if (!sequence.length) return null;
-  const scheduledDays = new Set(sequence.map((day) => day.weekday));
-  const cursor = calendarDate(startDate);
-  const target = calendarDate(targetDate);
-  let position = 0;
-  while (cursor <= target) {
-    if (scheduledDays.has(weekday(cursor))) position += 1;
-    cursor.setDate(cursor.getDate() + 1);
-  }
-  return position ? sequence[(position - 1) % sequence.length] : null;
+  const start = WEEKDAYS.indexOf(weekday(calendarDate(startDate)));
+  const offset = sequence.findIndex(day => WEEKDAYS.indexOf(day.weekday) >= start);
+  if (offset <= 0) return program.days;
+  return sequence.map((slot, index) => ({
+    ...sequence[(index - offset + sequence.length) % sequence.length],
+    weekday: slot.weekday,
+  }));
 }
 export function currentWeekSchedule(state, date = new Date(), {includeDuration = true} = {}) {
   return state.flexibleWeek || combinedAdjustment(state) || state.workouts?.some(w=>w.combinedSourcesResolved)
@@ -2774,14 +2771,14 @@ export function baseWeekSchedule(state, date = new Date(), {includeDuration = tr
   const key = weekKey(date);
   const rotationStart = validRotationStartDate(state.program);
   const overrides = state.weekScheduleOverrides?.[key] || {};
-  return state.program.days
-    .map((slot) => {
-      const originalDate = isoDay(weekDate(slot.weekday, date));
+  return weeklyWorkoutSlots(state.program)
+    .map((sourceWorkout) => {
+      const originalDate = isoDay(weekDate(sourceWorkout.weekday, date));
       // An explicit accepted sequence starts at its first available slot.
       // Legacy weekday fallback must not recreate occurrences before it.
       if (rotationStart && originalDate < rotationStart) return null;
-      const sourceWorkout =
-        rotatingWorkoutForDate(state.program, originalDate) || slot;
+      // Adding a recurring day must not create missed sessions in past weeks.
+      if (sourceWorkout.scheduledFrom && originalDate < sourceWorkout.scheduledFrom) return null;
       const scheduledDate = overrides[sourceWorkout.id] || originalDate;
       if(trainingRestForDate(state,scheduledDate))return null;
       const occurrence =
@@ -7636,6 +7633,7 @@ export function buildReplacementProgram(
 }
 export function validateProgram(program, profile = null, options = {}) {
   const errors = [];
+  let recoveryConflict;
   if (!program || !Array.isArray(program.days))
     return { valid: false, errors: ["Program is missing days."] };
   const trainingSafety = profile && options.ignoreTrainingSafety !== true
@@ -7663,6 +7661,8 @@ export function validateProgram(program, profile = null, options = {}) {
   if (
     profile?.goal === "Lose fat" &&
     options.allowImportedExercises !== true &&
+    // Scratch workouts have no generator-provided conditioning block.
+    !(program.source === "manual" && !program.conditioning) &&
     program.source !== "ai-import"
   ) {
     const conditioning = program.conditioning;
@@ -7893,13 +7893,14 @@ export function validateProgram(program, profile = null, options = {}) {
         errors.push(
           `Recovery conflict: consecutive ${currentFocus} sessions across ${current.weekday} to ${next.weekday}.`,
         );
+        recoveryConflict=[current.weekday,next.weekday];
         break;
       }
     }
   }
   if (options.requireProgramQuality)
     errors.push(...programQualityErrors(program));
-  return { valid: errors.length === 0, errors };
+  return { valid: errors.length === 0, errors, ...(recoveryConflict && {recoveryConflict}) };
 }
 function resolveCatalogId(value) {
   if (exerciseCatalog[value]) return value;
@@ -10434,7 +10435,6 @@ export function coachContext(state) {
       workoutName: today?.name || null,
     },
     profile: {
-      name: state.profile.name,
       ageRange: state.profile.ageRange,
       sex: state.profile.sex,
       goal: state.profile.goal,

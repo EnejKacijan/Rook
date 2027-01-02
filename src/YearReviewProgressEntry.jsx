@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { isoDay } from './domain.js';
-import { yearReviewCalendar } from './yearInReview.js';
+import { yearReviewCalendar, REVIEW_PERIOD } from './yearInReview.js';
 import { NavigationChevron } from './NavigationChevron.jsx';
 import { ExerciseNavigationButton } from './ExerciseNavigationButton.jsx';
 import './yearReviewProgressEntry.css';
@@ -14,8 +14,7 @@ function reviewRows(state, today) {
     const months = Array(12).fill(0);
     for (const day of days) months[Number(day.slice(5, 7)) - 1]++;
     peak = Math.max(peak, ...months);
-    const preview = year === Number(today.slice(0, 4));
-    return { year, months, summary: dayCount(days.size) + (preview ? ' so far' : '') };
+    return { year, months, summary: dayCount(days.size) };
   });
   return { rows, peak };
 }
@@ -25,7 +24,7 @@ export function YearReviewProgressEntry({ state, open, today = isoDay() }) {
     [state.workouts, state.optionalSessions, today]);
   if (!rows.length) return null;
   return <section className="year-review-entry" aria-label="Year in review">
-    <p className="eyebrow">YEAR IN REVIEW</p>
+    <p className="eyebrow">YEAR IN REVIEW <span>{REVIEW_PERIOD}</span></p>
     <div className="year-review-list">
       {rows.map(({ year, months, summary }) => (
         <ExerciseNavigationButton key={year} className="year-review-entry-row" onClick={() => open(year)}

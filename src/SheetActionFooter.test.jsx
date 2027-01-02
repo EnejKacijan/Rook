@@ -3,12 +3,32 @@ import React, {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SheetActionFooter } from './SheetActionFooter.jsx';
+import {readFileSync} from 'node:fs';
 let root;
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
 afterEach(()=>{act(()=>root?.unmount());root=null;document.body.innerHTML='';});
 function render(element){const container=document.createElement('div');document.body.append(container);root=createRoot(container);const rerender=e=>act(()=>root.render(e));rerender(element);return {container,rerender};}
 const screen={getByText:text=>[...document.querySelectorAll('button')].find(e=>e.textContent===text),getAllByRole:role=>[...document.querySelectorAll(`[role="${role}"]`)]};
 const fireEvent={click:e=>act(()=>e.click())};
+it.each(['scratch-editor-screen','has-import-decisions'])('keeps %s in the bottom-aligned modal and only fixes standalone pages', kind => {
+  const styles = ['sheetActionFooter', 'importResolution'].map(name => readFileSync(`src/${name}.css`, 'utf8')).join('\n');
+  const panel = <main className={`screen detail-screen initial-import-screen ${kind}`}>
+    <SheetActionFooter anchorPlanViewport={kind === 'scratch-editor-screen'}><button>Continue</button></SheetActionFooter>
+  </main>;
+  const {container} = render(<>
+    <style>{styles}</style>
+    <div className="first-run-page">{panel}</div>
+    <div className="modal-layer">{panel}</div>
+  </>);
+  const [page, sheet] = container.querySelectorAll('main');
+  for (const open of [false, true, false]) {
+    sheet.toggleAttribute('data-sheet-keyboard-open', open);
+    page.toggleAttribute('data-sheet-keyboard-open', open);
+    expect(getComputedStyle(page).position).toBe('fixed');
+    expect(getComputedStyle(sheet).position).toBe('relative');
+    expect(getComputedStyle(sheet).top).toBe('auto');
+  }
+});
 it('separate action areas accept the responsive sheet gutter without freezing it to pixels',()=>{
   const commit=vi.fn();
   const view=render(<main className="sheet replace-sheet"><SheetActionFooter separate gutter="var(--rook-sheet-content-inline)"><button onClick={commit}>Save</button></SheetActionFooter></main>);

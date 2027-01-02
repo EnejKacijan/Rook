@@ -1,0 +1,37 @@
+dialog.rook-decision.sheet {
+  position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,480px);max-width:100%;
+  max-height:calc(100dvh - env(safe-area-inset-top) - 16px);overflow:auto;
+  padding:24px 20px max(22px,env(safe-area-inset-bottom));box-sizing:border-box;
+  background:var(--rook-surface);color:var(--rook-text);border:0;
+  border-radius:24px 24px 0 0;text-align:left;overscroll-behavior:contain;
+}
+dialog.rook-decision:not([open]){display:none}
+dialog.rook-decision[open]{display:flex;flex-direction:column;gap:12px}
+.rook-decision::backdrop{background:var(--rook-scrim)}
+.rook-decision h2,.rook-decision p{margin:0}
+.rook-decision .sheet-footnote{font-size:15px;line-height:1.5;margin-bottom:8px;color:var(--rook-secondary)}
+.rook-decision .button{width:100%;min-height:48px;flex-shrink:0}
+.privacy-settings{margin-block:28px;overflow-wrap:anywhere}
+.privacy-settings .profile-help-item>div{margin-top:16px}
+.privacy-settings a,.privacy-settings .text-button{display:inline-flex;align-items:center;color:var(--rook-accent-text);min-height:44px;font-weight:650;font-size:15px}
+.coach-review-sheet .coach-plan-options{display:flex;flex-wrap:wrap;gap:6px;margin-block:12px}
+.coach-review-sheet .coach-plan-options button{padding:9px 13px;border:1px solid var(--rook-border);color:var(--rook-text);background:var(--rook-surface);border-radius:16px;min-height:44px;font-size:14px;font-weight:600}
+.coach-review-sheet .coach-plan-options button[aria-pressed=true]{color:var(--rook-on-accent-fill);background:var(--rook-accent-fill)}
+.plan-workout-tools .plan-workout-add{scroll-margin-block:86px}
+.scratch-readiness .text-button{color:inherit;font-size:inherit;line-height:1.25;padding:6px;text-decoration:underline;text-underline-offset:3px}
+.account-delete-panel{padding-block:14px;display:grid;gap:12px}
+.account-delete-panel p{font-size:14px;line-height:1.45;color:var(--rook-secondary)}
+.account-delete-panel .button,.account-delete-panel input{min-height:46px;width:100%}
+.account-delete-panel input{font-size:16px;border:1px solid var(--rook-border);padding:10px;border-radius:12px;background:var(--rook-surface);color:var(--rook-text)}
+.account-delete-panel .danger-text{color:var(--rook-error-text)}
+@media(max-width:410px){
+  .schedule-days .day-options:has(> :nth-child(7)),.coach-plan-days:has(> :nth-child(7)){
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px
+  }
+  .schedule-days .day-options:has(> :nth-child(7)) .onboarding-option,.coach-plan-days button{
+    width:100%;min-height:44px;min-width:0;padding-inline:3px
+  }
+}
+@media(min-width:700px){
+  dialog.rook-decision.sheet{margin:auto;inset:0;border-radius:24px;height:fit-content}
+}

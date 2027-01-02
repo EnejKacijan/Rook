@@ -1,4 +1,18 @@
 .completed-session-overview { margin: 0; }
+.logged-workout-counts {
+  display: block; color: var(--rook-text); font-size: .9375rem;
+  font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums;
+}
+.logged-workout-art:not(:empty) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px;
+}
+.logged-exercise-art { width: 40px; height: 40px; flex: 0 0 40px; }
+.logged-workout-art .logged-exercise-art { width: 48px; height: 48px; flex-basis: 48px; }
+.today-hero > .logged-workout-art:not(:empty) { margin-top: 14px; }
+@media (max-width: 360px) {
+  .logged-exercise-art { width: 34px; height: 34px; flex-basis: 34px; }
+  .logged-workout-art .logged-exercise-art { width: 42px; height: 42px; flex-basis: 42px; }
+}
 .completion-hero { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 14px; }
 .completed-session-overview .completion-badge {
   width: 44px; height: 44px; margin: 0; border-radius: 50%;

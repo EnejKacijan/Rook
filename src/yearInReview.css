@@ -40,7 +40,10 @@
 .year-nav-button svg { width: 20px; height: 20px; }
 
 /* Pages. The track moves by the committed index plus the live drag. */
-.year-viewport { position: relative; min-height: 0; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.year-viewport { position: relative; min-height: 0; overflow: hidden; user-select: none; -webkit-user-select: none; }
+/* Touch arbitration stops at the nearest scroll container. Tall pages and
+   the clipped record card must leave horizontal gestures to the pager too. */
+.year-viewport, .year-review .year-page, .year-record-hero { touch-action: pan-y; }
 .year-track { display: flex; height: 100%; transform: translate3d(calc(var(--index, 0) * -100% + var(--drag, 0) * 100%), 0, 0); transition: transform var(--year-page-ms) var(--year-ease); will-change: transform; }
 .year-track.is-dragging { transition: none; }
 .year-review .year-page { position: relative; flex: 0 0 100%; min-width: 0; height: 100%; margin: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
@@ -156,15 +159,6 @@
 :root .screen.year-review .year-stats .sheet-footnote { margin: 18px 0 20px; color: var(--rook-secondary); font-size: .8125rem; line-height: 1.5; }
 
 /* Entry points. */
-.year-review-card { position: relative; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 16px 0 0; padding: 18px 18px 14px; border-radius: 22px; overflow: hidden; background: var(--rook-accent-soft); border: 1px solid var(--rook-accent-hairline, var(--rook-border)); }
-.year-review-card > div:first-child { position: relative; z-index: 1; min-width: 0; }
-.year-review-card .eyebrow { margin: 0; color: var(--rook-accent-text); }
-.year-review-card strong { display: block; margin-top: 8px; color: var(--rook-text); font-size: 1.25rem; font-weight: 750; letter-spacing: -.02em; }
-.screen .year-review-card p:not(.eyebrow) { margin: 4px 0 0; color: var(--rook-secondary); font-size: .875rem; line-height: 1.4; }
-.year-review-card-actions { position: relative; z-index: 1; display: grid; justify-items: end; }
-.year-review-card-actions .text-button { min-height: 44px; padding: 8px 4px; font-weight: 750; letter-spacing: .08em; font-size: .75rem; }
-.year-review-card-actions .text-button.is-quiet { color: var(--rook-secondary); }
-.year-review-card-mark { position: absolute; right: -6px; top: -18px; color: color-mix(in srgb, var(--rook-accent-text) 12%, transparent); font-size: 5.5rem; font-weight: 800; letter-spacing: -.06em; line-height: 1; pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .year-track, .year-parallax, .year-progress button > i::after, .year-month-bar > i, .year-focus li > i > b, .year-gain > i, .year-clock i,

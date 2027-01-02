@@ -38,7 +38,7 @@ function numeralMask(element, box) {
 
 // Plays once per mount. The parent owns the phase and decides when the opening
 // ends; this component only draws and reports the moment to resolve.
-export function YearOpening({ year, days, today, name, preview, reduced, resolving, fast, onResolve, onSkip }) {
+export function YearOpening({ year, days, through, name, reduced, resolving, fast, onResolve, onSkip }) {
   const root = useRef(null), canvas = useRef(null), text = useRef(null);
   const report = useRef({ onResolve, onSkip });
   report.current = { onResolve, onSkip };
@@ -63,7 +63,7 @@ export function YearOpening({ year, days, today, name, preview, reduced, resolvi
     const mask = numeralMask(yearEl, yearBox);
     if (!mask) { report.current.onSkip(); return undefined; }
 
-    const calendar = yearCalendar(year), lived = livedDays(calendar, year, today), trained = new Set(days);
+    const calendar = yearCalendar(year), lived = livedDays(calendar, year, through), trained = new Set(days);
     const box = { x: yearBox.left + shiftX, y: yearBox.top + shiftY, width: yearBox.width, height: yearBox.height };
     const { cells, spacing } = glyphCells((x, y) => mask(x - box.x, y - box.y), box, lived);
     const gutter = width < 375 ? 18 : 24;
@@ -92,7 +92,7 @@ export function YearOpening({ year, days, today, name, preview, reduced, resolvi
   }, []);
 
   const first = name ? `Hey, ${name}.` : null;
-  const line = preview ? 'Let’s look at your year so far.' : 'Let’s look back at your year.';
+  const line = 'Let’s look back at your year.';
   return <div ref={root} className={`year-opening${resolving ? ' is-resolving' : ''}${fast ? ' is-fast' : ''}${reduced ? ' is-reduced' : ''}`}
     aria-hidden="true" onPointerDown={event => { event.preventDefault(); report.current.onSkip(); }}>
     <canvas ref={canvas} className="year-opening-canvas" />

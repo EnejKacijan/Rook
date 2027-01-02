@@ -27,7 +27,7 @@ export function yearCalendar(year) {
 // wide screens keep a fine texture.
 export const calendarSpacing = (columns, width, max = 7.5) => Math.max(3, Math.min(max, width / columns));
 
-// The last day that has happened. A December preview stops at today; future
+// Only days through the review cutoff take part in the opening. Later
 // days stay faint and never join the numerals.
 export function livedDays(calendar, year, today) {
   if (!today || Number(today.slice(0, 4)) > year) return calendar.days.length;

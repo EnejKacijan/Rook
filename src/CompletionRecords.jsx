@@ -46,15 +46,15 @@ function RecordValue({ best, units }) {
   </>;
 }
 
-function RecordItem({ exercise, best, units, index, revealed }) {
-  const src = exerciseArt(exercise);
+function RecordItem({ exercise, best, units, index, revealed, showImages }) {
+  const src = showImages && exerciseArt(exercise);
   return <li style={{ '--i': index }} className={revealed ? 'is-revealed' : undefined}>
-    <span className="completion-record-art" aria-hidden="true">{src && <ExerciseIllustration src={src} alt="" decoding="async" />}</span>
+    {src && <span className="completion-record-art" aria-hidden="true"><ExerciseIllustration src={src} alt="" decoding="async" /></span>}
     <div><h3>{exerciseName(exercise)}</h3><RecordValue best={best} units={units} /></div>
   </li>;
 }
 
-export function CompletionRecords({ personalBests, units }) {
+export function CompletionRecords({ personalBests, units, showImages = true }) {
   const items = completionRecordItems(personalBests);
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
@@ -67,7 +67,7 @@ export function CompletionRecords({ personalBests, units }) {
     <ol id={listId}>
       {visible.map(({ exercise, best }, index) => {
         const revealed = collapsible && index >= RECORDS_PREVIEW;
-        return <RecordItem key={exercise.id || `${exercise.exerciseId}-${index}`} exercise={exercise} best={best} units={units}
+        return <RecordItem key={exercise.id || `${exercise.exerciseId}-${index}`} exercise={exercise} best={best} units={units} showImages={showImages}
           index={revealed ? index - RECORDS_PREVIEW : index} revealed={revealed} />;
       })}
     </ol>

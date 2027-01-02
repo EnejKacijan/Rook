@@ -48,6 +48,10 @@ it('normal Coach chat sends a valid typed schema for every possible action', asy
   expect(body.store).toBe(false);
   expect(body.text.format).toMatchObject({name:'coach_reply',strict:true});
   expectTypedStrictSchema(body.text.format.schema);
+  const redesign=body.text.format.schema.properties.action.anyOf.find(branch=>branch.properties?.type?.const==='redesign-week');
+  expect(redesign.properties.split.enum).toContain('push-pull-legs');
+  expect(redesign.properties.weekdays.items.enum).toHaveLength(7);
+  expect(redesign.properties.program).toBeUndefined();
   const combined = body.text.format.schema.properties.action.anyOf.find(branch => branch.properties?.type?.const === 'combine-workouts');
   expect(combined.properties.type).toEqual({type:'string',const:'combine-workouts'});
   expect(combined.properties.sourceSessionIds).toEqual({type:'array',items:{type:'string'},minItems:2,maxItems:2});

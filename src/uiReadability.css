@@ -331,6 +331,8 @@
 :root :is(.coach-message header span,.coach-copy-error,.import-review-custom-trigger small,
   .history-import-invalid > p,.warmup-layer small,.warmup-complete-status small) { line-height:1.4; }
 
+:root .personal-fields :is(input:not([type="checkbox"],[type="radio"]),.age-range-trigger,.profile-sex-trigger) { font-size:16px; }
+
 /* Form focus stays inside the control, including at sheet/keyboard boundaries.
    Keep the ring visible without needing scroll-container overflow to paint it. */
 :root :is(input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"],[type="file"]),textarea,select):is(:focus,:focus-visible) {

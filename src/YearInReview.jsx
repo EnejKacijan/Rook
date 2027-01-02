@@ -5,7 +5,7 @@ import { exerciseArt } from './exerciseArt.js';
 import { NavigationChevron } from './NavigationChevron.jsx';
 import { shareYearCard } from './yearShareCard.js';
 import { displayWeight, weightUnit, isoDay } from './domain.js';
-import { yearInReview, yearReviewPages, yearReviewYears, yearHeadline, monthName, yearReviewUnlocked } from './yearInReview.js';
+import { yearInReview, yearReviewPages, yearReviewYears, yearHeadline, monthName, REVIEW_PERIOD } from './yearInReview.js';
 import { calendarSpacing, drawCalendar, livedDays, resolveColor, yearCalendar } from './yearOpening.js';
 import { YearOpening, RookMark } from './YearOpening.jsx';
 import { observeVisibleMotion } from './visibleMotion.js';
@@ -101,17 +101,17 @@ function CountUp({ id, value, from = 0, active, decimals, format }) {
 
 function Art({ exerciseId, className = '' }) {
   const src = exerciseArt({ exerciseId });
-  return <span className={`year-art ${className}`.trim()} aria-hidden="true">{src && <ExerciseIllustration src={src} alt="" decoding="async" />}</span>;
+  return <span className={`year-art ${className}`.trim()} aria-hidden="true">{src && <ExerciseIllustration src={src} alt="" draggable={false} decoding="async" />}</span>;
 }
 
 // The year as dots again, settled: the visual bookend of the opening.
-function YearCalendar({ stats, today, active }) {
+function YearCalendar({ stats, active }) {
   const { reduced, seen, year } = useContext(Motion);
   const wrap = useRef(null), canvas = useRef(null);
   useLayoutEffect(() => {
     const host = wrap.current, node = canvas.current, ctx = hasMotionEngine() ? node?.getContext?.('2d') : null;
     if (!host || !ctx) return undefined;
-    const calendar = yearCalendar(stats.year), lived = livedDays(calendar, stats.year, stats.preview ? today : null);
+    const calendar = yearCalendar(stats.year), lived = livedDays(calendar, stats.year, stats.through);
     const trained = new Set(stats.trainingDayList || []), key = `${year}:calendar`;
     const colors = { text: resolveColor(host, '--rook-text', '#1b1a19'), accent: resolveColor(host, '--rook-accent-fill', '#206b4c') };
     let layout = null, frame = 0, start = null;
@@ -143,7 +143,7 @@ function YearCalendar({ stats, today, active }) {
   }, [active, reduced, stats]);
   return <div ref={wrap} className="year-calendar year-reveal">
     <canvas ref={canvas} aria-hidden="true" />
-    <p className="year-calendar-caption"><span className="year-calendar-dot" aria-hidden="true" />{plural(stats.trainingDays, 'day')} with training{stats.preview ? ' so far' : ''}</p>
+    <p className="year-calendar-caption"><span className="year-calendar-dot" aria-hidden="true" />{plural(stats.trainingDays, 'day')} with training</p>
   </div>;
 }
 
@@ -190,13 +190,13 @@ function Clock({ clock }) {
 }
 const dayPart = hour => hour < 5 ? 'night owl' : hour < 11 ? 'morning lifter' : hour < 16 ? 'midday lifter' : hour < 21 ? 'evening lifter' : 'night owl';
 
-function Page({ page, stats, units, today, active, name, onStats, onReplay }) {
+function Page({ page, stats, units, active, name, onStats, onReplay }) {
   const format = useFormat(units);
   const p = { active };
   const year = stats.year;
   switch (page.kind) {
     case 'empty': return <div className="year-page-body is-centered">
-      <p className="year-eyebrow year-reveal">{stats.preview ? 'YOUR YEAR SO FAR' : 'YOUR YEAR IN ROOK'}</p>
+      <p className="year-eyebrow year-reveal">YOUR YEAR IN ROOK</p>
       <h2 className="year-display year-reveal">{year}</h2>
       <p className="year-lede year-reveal">No training was logged in {year}. Workouts you log will appear in next year’s review.</p>
     </div>;
@@ -207,7 +207,7 @@ function Page({ page, stats, units, today, active, name, onStats, onReplay }) {
           : headline.kind === 'reps' ? `More reps on ${headline.name} than when you started.`
             : headline.kind === 'blocks' ? `${plural(headline.count, 'training block')} finished.` : 'Here is your year of training.';
       return <div className="year-page-body is-centered is-intro">
-        <p className="year-eyebrow year-reveal">{stats.preview ? 'YOUR YEAR SO FAR' : 'YOUR YEAR IN ROOK'}</p>
+        <p className="year-eyebrow year-reveal">YOUR YEAR IN ROOK</p>
         <h2 className="year-display">{year}</h2>
         <p className="year-lede year-reveal">{line}</p>
         <p className="year-hint year-reveal" aria-hidden="true">Swipe or tap Next</p>
@@ -332,8 +332,8 @@ function Page({ page, stats, units, today, active, name, onStats, onReplay }) {
     </div>;
     case 'finale': return <div className="year-page-body is-finale">
       <p className="year-eyebrow year-reveal">{year} IN NUMBERS</p>
-      <h2 className="year-title is-large year-reveal">{stats.preview ? 'Your year so far.' : name ? `That was your year, ${name}.` : 'That was your year.'}</h2>
-      <YearCalendar stats={stats} today={today} active={active} />
+      <h2 className="year-title is-large year-reveal">{name ? `That was your year, ${name}.` : 'That was your year.'}</h2>
+      <YearCalendar stats={stats} active={active} />
       <dl className="year-grid">
         <div className="year-reveal"><dt>Workouts</dt><dd>{number(stats.workouts)}</dd></div>
         {stats.time.counted > 0 && <div className="year-reveal"><dt>Logged time</dt><dd>{stats.time.totalSeconds >= 36000 ? `${hoursValue(stats.time.totalSeconds)} h` : durationLabel(stats.time.totalSeconds)}</dd></div>}
@@ -402,7 +402,7 @@ function AllStats({ stats, units, onBack }) {
     <p className="eyebrow">ALL YEAR STATS</p>
     <h2>{stats.year}</h2>
     <dl>{rows.map(([label, value, note]) => <div key={label}><dt>{label}{note && <small>{note}</small>}</dt><dd>{value}</dd></div>)}</dl>
-    <p className="sheet-footnote">Counted from completed workouts on the day you trained. Corrections replace the original record. Records compare against all earlier history and leave out deload sessions. Logged time uses saved durations only; missing durations are not filled in.</p>
+    <p className="sheet-footnote">This review covers {REVIEW_PERIOD}. Workouts count on the day you trained. Corrections replace the original record. Records compare against all earlier history and leave out deload sessions. Logged time uses saved durations only; missing durations are not filled in.</p>
     <button type="button" className="button secondary" onClick={onBack}>BACK TO STORY</button>
   </div>;
 }
@@ -414,7 +414,7 @@ const firstName = state => String(state.profile?.name || '').trim().split(/\s+/)
 export function YearInReview({ state, close, initialYear, today = isoDay() }) {
   const years = useMemo(() => yearReviewYears(state, today), [state.workouts, state.optionalSessions, today]);
   const [year, setYear] = useState(initialYear && years.includes(initialYear) ? initialYear : years[0]);
-  const stats = useMemo(() => year ? yearInReview(state, year, today) : null, [state.workouts, state.optionalSessions, state.completedTrainingBlocks, state.program?.trainingBlock, year, today]);
+  const stats = useMemo(() => year ? yearInReview(state, year) : null, [state.workouts, state.optionalSessions, state.completedTrainingBlocks, state.program?.trainingBlock, year]);
   const pages = useMemo(() => stats ? yearReviewPages(stats) : [{ kind: 'empty' }], [stats]);
   const [index, setIndex] = useState(0), [view, setView] = useState('story');
   const reduced = usePrefersReducedMotion();
@@ -522,7 +522,7 @@ export function YearInReview({ state, close, initialYear, today = isoDay() }) {
           <div ref={track} className="year-track" style={{ '--index': index }}>
             {pages.map((page, i) => <section key={`${year}-${page.kind}`} className={`year-page is-${page.kind}${i === index ? ' is-active' : ''}`}
               style={{ '--offset': i - index }} aria-hidden={i !== index} inert={i !== index ? '' : undefined} aria-roledescription="page" aria-label={pageLabel(page.kind)}>
-              {Math.abs(i - index) <= 1 && <Page page={page} stats={stats || { year }} units={units} today={today} name={name} active={i === index && !playing}
+              {Math.abs(i - index) <= 1 && <Page page={page} stats={stats || { year }} units={units} name={name} active={i === index && !playing}
                 onStats={() => setView('stats')} onReplay={opens ? replay : null} />}
             </section>)}
           </div>
@@ -534,40 +534,13 @@ export function YearInReview({ state, close, initialYear, today = isoDay() }) {
           {index < last ? <button type="button" className="year-nav-button is-next" aria-label="Next page" onClick={() => goTo(i => i + 1)}><span>NEXT</span><NavigationChevron /></button>
             : <button type="button" className="year-nav-button is-next is-done" onClick={close}><span>DONE</span></button>}
         </footer>}
-        {opening.phase !== 'done' && stats && <YearOpening key={`${year}-${opening.run}`} year={stats.year} days={stats.trainingDayList} today={stats.preview ? today : null}
-          name={name} preview={stats.preview} reduced={reduced} resolving={opening.phase === 'resolve'} fast={opening.fast}
+        {opening.phase !== 'done' && stats && <YearOpening key={`${year}-${opening.run}`} year={stats.year} days={stats.trainingDayList} through={stats.through}
+          name={name} reduced={reduced} resolving={opening.phase === 'resolve'} fast={opening.fast}
           onResolve={() => resolveOpening(false)} onSkip={() => resolveOpening(true)} />}
       </>}
     </Motion.Provider>
   </section>;
 }
 
-// Hiding a preview doesn't hide January's final review.
-const reviewKey = (state, year, today) => `${state.profile?.id}:${year}${year === yearOfReview(today) ? ':preview' : ''}`;
-const yearOfReview = today => Number(today.slice(0,4));
-const DISMISS_KEY = 'rook.year-review.dismissed.v1';
-export function yearReviewCardYear(state, today = isoDay()) {
-  if (state.activeWorkout || state.activeOptionalSession) return null;
-  const year = yearOfReview(today) - Number(today.slice(5,7) === '01');
-  if (!yearReviewUnlocked(year, today)) return null;
-  if (!yearReviewYears(state, today).includes(year)) return null;
-  try { if (JSON.parse(localStorage.getItem(DISMISS_KEY) || '[]').includes(reviewKey(state, year, today))) return null; } catch { /* Storage may be unavailable; show the card. */ }
-  return year;
-}
-export function YearReviewTodayCard({ state, open, today = isoDay() }) {
-  const [hidden, setHidden] = useState(false);
-  const year = yearReviewCardYear(state, today);
-  if (!year || hidden === reviewKey(state, year, today)) return null;
-  const preview = year === yearOfReview(today);
-  const dismiss = () => {
-    try { const list = JSON.parse(localStorage.getItem(DISMISS_KEY) || '[]'); localStorage.setItem(DISMISS_KEY, JSON.stringify([...new Set([...list, reviewKey(state, year, today)])].slice(-10))); } catch { /* Hide for this visit only. */ }
-    setHidden(reviewKey(state, year, today));
-  };
-  return <section className="year-review-card" aria-label={`Your year in Rook ${year}`}>
-    <div><p className="eyebrow">YOUR YEAR IN ROOK</p><strong>{preview ? 'Your year so far' : `${year} is ready`}</strong><p>{preview ? 'Updates with each workout through Dec 31.' : 'A look back at your training year.'}</p></div>
-    <div className="year-review-card-actions"><button type="button" className="text-button" onClick={() => open(year)}>OPEN</button>
-      <button type="button" className="text-button is-quiet" onClick={dismiss}>NOT NOW</button></div>
-    <span className="year-review-card-mark" aria-hidden="true">{year}</span>
-  </section>;
-}
+export { YearReviewTodayCard, yearReviewCardYear } from './YearReviewTodayCard.jsx';
 export { YearReviewProgressEntry } from './YearReviewProgressEntry.jsx';

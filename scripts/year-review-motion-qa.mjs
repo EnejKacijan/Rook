@@ -74,15 +74,15 @@ try {
     assert.ok(Date.now() - started < 2800);
     await close();
   }
-  // Edge cases: one workout without a name, 300+ workouts, a live December preview.
+  // Edge cases: one workout without a name, 300+ workouts, a published December recap.
   for (const [kase, today, greeting] of [['single', '', null], ['heavy', '', 'Hey, Maja.'], ['rich', '2026-12-26', 'Hey, Enej.']]) {
     const { page, errors, close } = await open({ kase, today });
     const hello = await page.locator('.year-opening-hello').textContent();
     if (greeting) assert.equal(hello, greeting); else assert.match(hello, /^Let’s look/);
-    if (today) assert.equal(await page.locator('.year-opening-line, .year-opening-hello').last().textContent(), 'Let’s look at your year so far.');
-    await page.screenshot({ path: `${out}/edge-${kase}${today ? '-preview' : ''}-opening.png` });
+    if (today) assert.equal(await page.locator('.year-opening-line, .year-opening-hello').last().textContent(), 'Let’s look back at your year.');
+    await page.screenshot({ path: `${out}/edge-${kase}${today ? '-december' : ''}-opening.png` });
     await settle(page);
-    await page.screenshot({ path: `${out}/edge-${kase}${today ? '-preview' : ''}-intro.png` });
+    await page.screenshot({ path: `${out}/edge-${kase}${today ? '-december' : ''}-intro.png` });
     assert.deepEqual(errors, []);
     await close();
   }

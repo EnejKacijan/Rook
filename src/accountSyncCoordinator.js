@@ -1,6 +1,20 @@
 import { applySyncDownloads, classifySyncBootstrap, planSyncReconciliation, syncEntities, syncMutationId } from './accountSyncModel.js';
 import { captureAccountSyncMutations, ensureAccountSyncLedger, readAccountSyncLedger, updateAccountSyncLedger } from './accountSyncOutbox.js';
 
+import {workoutPerformedDate} from './workoutDates.js';
+
+// Use only an authenticated snapshot of the same training profile. Avoid
+// copying workout titles, notes, names or account identifiers into UI status.
+function workoutSummary(entities) {
+  let count=0,last=null;
+  for(const entry of entities.values()){
+    if(entry.deleted||entry.domain!=='workouts'||!entry.value)continue;
+    count++;
+    const date=workoutPerformedDate(entry.value);
+    if(date&&(!last||date>last))last=date;
+  }
+  return {count,last};
+}
 const asMap = value => new Map(Object.entries(value || {}));
 const time = () => new Date().toISOString();
 const status = (state, extra = {}) => ({ state, ...extra });
@@ -75,7 +89,10 @@ export async function syncAccountOnce({ storage, local, accountUid, newlyCreated
   const plan = planSyncReconciliation({ localEntities, cloudEntities: remote.entities, acknowledged, explicitDeletes: new Set(ledger.deleteIntents) });
   const archived = new Set(plan.archived);
   const missingIntent = ledger.missingIntent.filter(key => !archived.has(key));
-  if (plan.blocked.length || plan.conflicts.length || missingIntent.length) return status('needs-attention', { category: plan.blocked[0]?.reason || plan.conflicts[0]?.reason || 'delete-intent-missing', pendingCount: ledger.pending.length });
+  if (plan.blocked.length || plan.conflicts.length || missingIntent.length) return status('needs-attention', { category: plan.blocked[0]?.reason || plan.conflicts[0]?.reason || 'delete-intent-missing', pendingCount: ledger.pending.length,
+    ...(accountUid===ledger.accountUid && remote.profileId===profileId && isAccountCurrent() && {
+      comparison:{device:workoutSummary(localEntities),cloud:workoutSummary(remote.entities)}
+    }) });
   if (completedPending.length) {
     const completed = new Set(completedPending.map(item => item.mutationId));
     ledger = updateAccountSyncLedger(storage, profileId, current => ({

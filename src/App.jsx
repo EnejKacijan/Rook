@@ -1,3 +1,4 @@
+import { SettingsSelect } from './SettingsSelect.jsx';
 import { stageIndexedWorkouts } from './workoutHistoryPersistence.js';
 import {AnimatedDetails} from './AnimatedDetails.jsx';
 import {WEEKLY_BAR_FILL_MS,WEEKLY_MARK_EMPHASIS_MS,weeklyConsistencyKey,noteWeeklyConsistencyChange,peekWeeklyConsistencyMotion,consumeWeeklyConsistencyMotion,clearWeeklyConsistencyMotion,prefersReducedMotion} from './weeklyConsistencyMotion.js';
@@ -9,7 +10,7 @@ import {IllustrationCredits} from './IllustrationCredits.jsx';
 import {ProfileHelp} from './ProfileHelp.jsx';
 import {ProfileInformation} from './ProfileInformation.jsx';
 import { physiqueReviewFailureCopy, physiqueReviewUnavailableError } from './physiqueReviewFailure.js';
-import {CompletedSessionOverview} from './CompletedSessionOverview.jsx';
+import {CompletedSessionOverview, loggedSessionExercises, LoggedExerciseImage, LoggedWorkoutFacts} from './CompletedSessionOverview.jsx';
 import {CompletionRecords} from './CompletionRecords.jsx';
 import {PersonalBestTrophy, PersonalBestGain} from './WorkoutPersonalBestDetails.jsx';
 import {ExercisePrSheet} from './ExercisePrSheet.jsx';
@@ -17,6 +18,10 @@ import { SettingSwitch } from './SettingSwitch.jsx';
 import { useResolvedTheme, legacyThemePreference } from './useResolvedTheme.js';
 export { resolvedTheme, resolvedAppearance, legacyThemePreference } from './useResolvedTheme.js';
 import {bindTrainingReorder} from './trainingReorder.js';
+import { standalonePageZoomMode } from './standalonePageZoom.js';
+import { confirmEdit } from './decisionSheet.js';
+import { isAdultProfile, revokeAIConsent } from './aiPrivacy.js';
+import { PrivacySettings } from './PrivacySettings.jsx';
 import { StandalonePageZoomPreference } from './StandalonePageZoomPreference.jsx';
 import { subscribeNativeForeground } from './nativeLifecycle.js';
 import { presentNativeFile } from './platformFileActions.js';
@@ -52,6 +57,9 @@ import { isConditioning, optionalActivitySummary, optionalActivityDurationLabel 
 import {SavedWorkouts} from './SavedWorkouts.jsx';
 import {createCoachDayContext,coachDayStarter,coachDayLabel,resolveCoachDayContext,coachActionMatchesDay} from './coachDayContext.js';
 import {CoachWorkoutReuseSheet} from './CoachWorkoutReuseSheet.jsx';
+import {CoachPlanCard} from './CoachPlanCard.jsx';
+import {CoachMemorySheet,CoachNudge,CoachWeekSheet} from './CoachReviews.jsx';
+import {applyCoachPlan,currentPlanChange} from './coachPlanChange.js';
 import {markWorkoutActivity,workoutElapsedSeconds,workoutNeedsRecovery,reviewWorkoutTiming} from './workoutTiming.js';
 import {WorkoutRecoverySheet} from './WorkoutRecoverySheet.jsx';
 import {trainingStyleFor} from './trainingStyle.js';
@@ -183,6 +191,7 @@ import { applySavedPlanImportMatch, keepPlanImportOriginal, planImportSafetyIssu
 import { pendingImportIssues, importDecisionSummary } from './planImportReview.js';
 import { persistPlanImport } from './planImportTransaction.js';
 import { persistProgramReplacement } from './planReplacement.js';
+import { DestructiveConfirmationSheet } from './DestructiveConfirmationSheet.jsx';
 import { deleteCompletedWorkout,completedWorkoutDeletionGuard } from './deleteCompletedWorkout.js';
 import { updatePerSideReps, carryPerSideSet } from './advancedLogging.js';
 import { Disclosure } from './Disclosure.jsx';
@@ -414,6 +423,7 @@ import {
   weekDate,
   weekKey,
   weekday,
+  weeklyWorkoutSlots,
   weightUnit,
   weightCheckinNeedsConfirmation,
   weightTrend,
@@ -432,8 +442,17 @@ import {
   buildExerciseReorderBlocks,
   chronologicalProgramDays,
   moveExerciseReorderBlock,
+  moveTrainingDay,
   moveWorkoutThroughWeek,
 } from "./planReorder.js";
+import {
+  MAX_SCRATCH_DAYS,
+  newTrainingDay,
+  nextTrainingWeekday,
+  prepareWeeklyEdit,
+  reconcileScratchDays,
+  updatePlanAvailability,
+} from "./planDays.js";
 import {
   buildWeeklyPlanExport,
   hasWorkoutExportNotes,
@@ -504,6 +523,7 @@ import {
   setTypeLabel,
 } from "./advancedLogging.js";
 import {
+  syncNativeRest, refreshRestPermission,
   requestRestNotificationPermission,
   restNotificationCapability,
   restNotificationSettingCopy,
@@ -829,7 +849,7 @@ function BackLabel() {
   return (
     <>
       <span className="back-chevron" aria-hidden="true">
-        ‹
+        <NavigationChevron direction="left" />
       </span>
       Back
     </>
@@ -1429,7 +1449,7 @@ function TrainingPreferencesStep({
                 </small>
               )}
             </span>
-            <i aria-hidden="true">{restrictionText ? "Edit ›" : "›"}</i>
+            <i aria-hidden="true">{restrictionText && "Edit"}<NavigationChevron /></i>
           </button>
         ) : (
           <div className="restriction-editor">
@@ -1571,7 +1591,7 @@ export function SheetHeader({
           disabled={backDisabled}
           onClick={onBack}
         >
-          ‹
+          <NavigationChevron direction="left" />
         </button>
       ) : (
         <span />
@@ -2173,7 +2193,7 @@ export function ModalLayer({ children, close, backgroundRef, presentation = "she
     const fromHistory = options?.fromHistory === true;
     const layer = layerRef.current;
     const panel = layer?.firstElementChild;
-    if (panel && !panel.dispatchEvent(new CustomEvent('rook:before-sheet-close', { bubbles: true, cancelable: true }))) return false;
+    if (panel && !panel.dispatchEvent(new CustomEvent('rook:before-sheet-close', { bubbles: true, cancelable: true, detail:{afterDiscard:options?.afterDiscard} }))) return false;
     if (!layer || !panel) {
       close();
       return;
@@ -2364,7 +2384,7 @@ export function ModalLayer({ children, close, backgroundRef, presentation = "she
         if (tabNavigationBlocked(layer, layer)) return false;
         let accepted;
         // Use the editor's existing cancelable close/dirty guard, exactly once.
-        flushSync(() => { accepted = requestClose(); });
+        flushSync(() => { accepted = requestClose({afterDiscard:next}); });
         if (accepted === false) return false;
         next();
         return true;
@@ -3669,7 +3689,7 @@ export function Onboarding({ state = null, update, exit, onPlanAccepted, onReque
       !selectionAcknowledgement.acknowledging,
     onForward: advance,
   });
-  if (physiqueOpen)
+  if (physiqueOpen && isAdultProfile(answers))
     return (
       <PhysiqueReview
         profile={answers}
@@ -3706,7 +3726,7 @@ export function Onboarding({ state = null, update, exit, onPlanAccepted, onReque
             disabled={busy}
             onClick={() => generatedPreviewNavigationRef.current?.back()}
           >
-            ‹
+            <NavigationChevron direction="left" />
           </button>
           <strong>Plan preview</strong>
           <span />
@@ -3925,8 +3945,7 @@ export function Onboarding({ state = null, update, exit, onPlanAccepted, onReque
               />
             </label>
             <p className="privacy-note">
-              Stored only in your local Rook profile. Your name never changes
-              exercise selection.
+              An optional name for your profile. It syncs with your account if you use sync. It never changes exercise selection.
             </p>
           </div>
         ) : stage.key === "schedule" ? (
@@ -4246,7 +4265,7 @@ export function Onboarding({ state = null, update, exit, onPlanAccepted, onReque
           </div>
         ) : stage.key === "priorities" ? (
           <>
-          <button
+          {isAdultProfile(answers)&&<button
             className="physique-review-entry"
             onClick={() => setPhysiqueOpen(true)}
           >
@@ -4255,7 +4274,7 @@ export function Onboarding({ state = null, update, exit, onPlanAccepted, onReque
               <small>Get an optional physique review</small>
             </span>
             <NavigationChevron/>
-          </button>
+          </button>}
           <TrainingPriorityChoices
             selected={value}
             selectionLocked={
@@ -4614,7 +4633,7 @@ function ActiveWorkoutNotice({ workout, dateKey, now, onResume }) {
       </span>
       <button
         className="text-button"
-        aria-label={`Resume ${workout.name} workout`}
+        aria-label={`Resume ${workout.name}${/workout$/i.test(workout.name)?"":" workout"}`}
         onClick={onResume}
       >
         RESUME
@@ -4758,7 +4777,7 @@ export function ActiveOptionalSession({ state, update, setPage }) {
       tabIndex="-1"
     >
       <header className="optional-session-header">
-        <button aria-label="Back to Today" onClick={() => setPage("today")}>‹</button>
+        <button aria-label="Back to Today" onClick={() => setPage("today")}><NavigationChevron direction="left" /></button>
         <div>
           <strong>{isConditioning(active) ? 'CONDITIONING' : 'OPTIONAL SESSION'}</strong>
           <small>{active.status === "paused" ? "Paused" : "In progress"}</small>
@@ -5273,7 +5292,6 @@ export function Today({
         {activeNotice}
         {activeOptionalNotice}
         {viewingToday && state.program.trainingBlock?.completed && <section className="block-complete-card"><Eyebrow>BLOCK COMPLETE</Eyebrow><strong>{state.program.trainingBlock.name}</strong><p>Review the completed block before choosing what comes next.</p><button className="text-button" onClick={()=>setDetail('block-review')}>REVIEW BLOCK</button></section>}
-        {viewingToday && <YearReviewTodayCard state={state} open={year=>setDetail({yearReview:{year}})} />}
         <section className="rest-day-state">
           {dayHeader(displayDate(selectedDate))}
           <h1>{deloadRest?'Rest week':'Rest day'}</h1>
@@ -5284,7 +5302,7 @@ export function Today({
           </p>}
           {movedAwayRest && <div className="today-moved-provenance" aria-label="Moved workouts">{movedAway.map(item=><div key={item.logicalSessionId}>
             <p>{item.workout.name} · {workoutVisibleStatus({status:'moved',destination:displayDate(localDate(item.scheduledDate))})}</p>
-            <button type="button" className="text-button" onClick={()=>selectDate(weekday(item.scheduledDate),localDate(item.scheduledDate))}>View workout <span aria-hidden="true">›</span></button>
+            <button type="button" className="text-button" onClick={()=>selectDate(weekday(item.scheduledDate),localDate(item.scheduledDate))}>View workout <NavigationChevron /></button>
           </div>)}</div>}
           <FreestyleEntry state={state} update={update} setPage={setPage} setDetail={setDetail} date={selectedIso}
             historyOnly />
@@ -5329,6 +5347,8 @@ export function Today({
               <span>Combine two workouts</span><NavigationChevron className="inline-navigation-chevron" />
             </ExerciseNavigationButton>}
           </div>}
+          {viewingToday && !trackedActive && !state.program.trainingBlock?.completed && <YearReviewTodayCard state={state} open={year=>setDetail({yearReview:{year}})}
+          fallback={<CoachNudge state={state} update={update} setDetail={setDetail}/>}/>}
           {viewingToday && !trackedActive && campaignSlot}
           {completedOptional.length > 0 && <section className="rest-day-activity-history" aria-label={viewingToday ? "Today's completed activities" : "Completed activities"}>
             <Eyebrow>{viewingToday ? "TODAY" : "COMPLETED ACTIVITIES"}</Eyebrow>
@@ -5776,7 +5796,7 @@ export function Today({
   };
   const exerciseCount = pluralize(session.exercises.length, 'exercise');
   const exerciseProgress = (endedEarly || endedWithoutSets) && session.exercises.length
-    ? `${session.exercises.filter(exercise => exercise.sets?.some(set => set.completed)).length} of ${exerciseCount}`
+    ? `${loggedSessionExercises(session).length} of ${exerciseCount}`
     : exerciseCount;
   const duration = completed
     ? completed.durationSeconds ? `${Math.max(1, Math.round(completed.durationSeconds / 60))} min elapsed` : 'Duration not recorded'
@@ -5798,7 +5818,6 @@ export function Today({
       {calendar()}
       {activeNotice}
       {activeOptionalNotice}
-      {viewingToday && <YearReviewTodayCard state={state} open={year => setDetail({ yearReview: { year } })} />}
       {viewingToday && state.program.trainingBlock?.completed && (
         <section className="block-complete-card">
           <Eyebrow>BLOCK COMPLETE</Eyebrow>
@@ -5811,9 +5830,11 @@ export function Today({
       )}
       <section className="today-hero">
         {dayHeader(displayDate(selectedDate))}
+        {!completed && <FreestyleEntry state={state} setDetail={setDetail} date={selectedIso} historyOnly beforePlan />}
         {hasLoggedWorkout || outsideApp
           ? <CompletedSessionOverview workout={completed} exerciseProgress={endedEarly ? exerciseProgress : undefined} />
           : <WorkoutTitle workout={session} day={selectedDay} />}
+        {hasLoggedWorkout && <LoggedWorkoutFacts workout={completed} showImages={state.profile.showExerciseImages !== false} imagesOnly />}
         {state.gymProfiles?.length > 1 && <p className="muted">{session.gymProfileName || session.todayOnlyAdjustment?.gymProfileName || state.gymProfiles.find(gym=>gym.id===workoutGymId(state,session))?.name}</p>}
         <CombinedProvenance adjustment={session.adjustment || session.todayOnlyAdjustment} />
         {showingOneOff && <p className="muted">{additionalRepeat ? 'Extra workout · Repeat' : <>One-off workout · {viewingToday?'Today only':displayDate(selectedDate)}</>}</p>}
@@ -5822,8 +5843,8 @@ export function Today({
           <button type="button" onClick={() => setDetail("training-block")} aria-label="View training block" className={`today-block-week${session.trainingBlock.plannedDeload ? " is-deload" : ""}`}>
             <strong>Week {session.trainingBlock.blockWeekNumber} of {session.trainingBlock.totalWeeks}</strong>
             {blockPhaseLabel ? (
-              <span className="today-block-phase"> · {blockPhaseLabel.replace(/\S+$/u, "")}<span className="today-block-phase-end">{blockPhaseLabel.match(/\S+$/u)?.[0]}<span className="today-block-chevron" aria-hidden="true">›</span></span></span>
-            ) : <span className="today-block-chevron" aria-hidden="true">›</span>}
+              <span className="today-block-phase"> · {blockPhaseLabel.replace(/\S+$/u, "")}<span className="today-block-phase-end">{blockPhaseLabel.match(/\S+$/u)?.[0]}<NavigationChevron className="today-block-chevron" /></span></span>
+            ) : <NavigationChevron className="today-block-chevron" />}
           </button>
         )}
         {!hasLoggedWorkout && !outsideApp && <p>
@@ -5945,8 +5966,8 @@ export function Today({
             </div>
           </div>
         )}
-        {showingOneOff&&!completed&&selectedIso>=todayKey&&<button className="text-button today-recovered-workout-remove" onClick={()=>{
-          if(!window.confirm(additionalRepeat ? 'Remove this repeat from today?' : 'Remove this one-off workout from the schedule?'))return;
+        {showingOneOff&&!completed&&selectedIso>=todayKey&&<button className="text-button today-recovered-workout-remove" onClick={async()=>{
+          if(!await confirmEdit(additionalRepeat ? 'Remove this repeat from today?' : 'Remove this one-off workout from the schedule?'))return;
           try{
             recoveryAction.commit(current => additionalRepeat ? removeAdditionalRepeat(current,oneOff.optionalSessionId) : cancelRecoveredWorkout(current,oneOff.optionalSessionId));
             setSelectedOneOff(null);
@@ -5955,8 +5976,9 @@ export function Today({
           catch(error){setStartError(error.message);}
         }}>{additionalRepeat ? 'Remove repeat' : 'Remove one-off workout'}</button>}
         {startError&&<p className="today-start-error" role="alert">{startError}</p>}
-        {!completed && <FreestyleEntry state={state} update={update} setPage={setPage} setDetail={setDetail} date={selectedIso} historyOnly />}
       </section>
+      {!todayEditMode && <>{viewingToday && !trackedActive && !state.program.trainingBlock?.completed && <YearReviewTodayCard state={state} open={year=>setDetail({yearReview:{year}})}
+          fallback={<CoachNudge state={state} update={update} setDetail={setDetail}/>}/>}</>}
       {showCombineHint && <CombineWorkoutHint onStart={onCombineWorkouts}/>}
       {viewingToday && !trackedActive && !todayEditMode && campaignSlot}
       {!fullyCompleted && !outsideApp && <section className={`exercise-preview${todayEditMode ? " is-editing" : ""}`}>
@@ -6545,7 +6567,7 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
       setRestCompleteVisible(true);
       if (!hidden) triggerHaptic("complete");
       if (
-        shouldShowBackgroundRestNotification({
+        capability.mode!=='ios-local' && shouldShowBackgroundRestNotification({
           rest: active.rest,
           now,
           enabled: state.profile.restTimerNotificationsEnabled === true,
@@ -6634,7 +6656,7 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
   };
   if (active.source === 'freestyle' && !exercise) return <main ref={screenRef} data-active-workout="true" data-plan-extra={active.planWorkoutOrigin?'true':undefined} className="screen workout-screen freestyle-workout">
     {timingRecovery}
-    <header className="workout-header"><button aria-label="Back to Today" onClick={backToToday}>‹</button><div className="workout-header-center">{active.planWorkoutOrigin&&<small className="workout-extra-label">Extra workout</small>}<strong>{active.name||'Freestyle workout'}</strong><small>{workoutNeedsRecovery(active,now)?'Finish or continue':formatWorkoutElapsedDuration(workoutElapsedSeconds(active,now))}</small></div><span className="workout-header-actions"><button className="text-button" disabled>Finish</button><button type="button" className="workout-options-trigger" aria-label="Workout options" onClick={()=>openWorkoutOptions()}><OverflowIcon/></button></span></header>
+    <header className="workout-header"><button aria-label="Back to Today" onClick={backToToday}><NavigationChevron direction="left" /></button><div className="workout-header-center">{active.planWorkoutOrigin&&<small className="workout-extra-label">Extra workout</small>}<strong>{active.name||'Freestyle workout'}</strong><small>{workoutNeedsRecovery(active,now)?'Finish or continue':formatWorkoutElapsedDuration(workoutElapsedSeconds(active,now))}</small></div><span className="workout-header-actions"><button className="text-button" disabled>Finish</button><button type="button" className="workout-options-trigger" aria-label="Workout options" onClick={()=>openWorkoutOptions()}><OverflowIcon/></button></span></header>
     <section className="freestyle-empty"><h1>No exercises yet</h1><p>Add the first exercise when you’re ready. Your plan won’t change.</p><FreestyleActions setDetail={setDetail} /></section>
   </main>;
   const exerciseIllustration = activeArtwork.source;
@@ -6942,12 +6964,12 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
       delete sets.at(-1).segments;
       delete sets.at(-1).completedAt;
     }));
-  const removeExtraSet = (index) => {
+  const removeExtraSet = async (index) => {
     const set = exercise.sets[index];
     if (!set?.added) return;
     if (
       set.completed &&
-      !confirm(
+      !await confirmEdit(
         "Remove this completed extra set? Its logged values will be deleted.",
       )
     )
@@ -7348,7 +7370,7 @@ export function ActiveWorkout({ state, update, setPage, setDetail, onLiveFinish 
       </p>
       <header className="workout-header">
         <button aria-label="Back to Today" onClick={backToToday}>
-          ‹
+          <NavigationChevron direction="left" />
         </button>
         <div className="workout-header-center">
           {active.planWorkoutOrigin&&<small className="workout-extra-label">Extra workout</small>}
@@ -8781,7 +8803,7 @@ function ExportSheet({ request, state, close }) {
   );
 }
 
-function WorkoutSessionLog({ exercises, units, label = "SESSION LOG", emptyCopy, personalBests }) {
+function WorkoutSessionLog({ exercises, units, showImages, label = "SESSION LOG", emptyCopy, personalBests }) {
   const [expandedId, setExpandedId] = useState(null);
   return (
     <section className="complete-session-log">
@@ -8806,7 +8828,10 @@ function WorkoutSessionLog({ exercises, units, label = "SESSION LOG", emptyCopy,
                 aria-controls={disclosureId}
                 onClick={() => setExpandedId(expanded ? null : itemId)}
               >
-                <strong>{exerciseName(exercise)}{bests && <PersonalBestTrophy />}</strong>
+                <strong>
+                  {showImages && logged > 0 && <span aria-hidden="true"><LoggedExerciseImage exercise={exercise} /></span>}
+                  <span>{exerciseName(exercise)}{bests && <PersonalBestTrophy />}</span>
+                </strong>
                 <span className="session-log-summary">
                   <span>
                     {logged} / {pluralize(planned, loggingUnit(exercise))}
@@ -9136,6 +9161,10 @@ export function CompletedWorkoutDetail({ workoutId, state, update, close, setPag
       </> : <>
         <div className="completed-workout-summary">
           <span>
+            <strong>{loggedSessionExercises(workout).length}</strong>
+            <small>EXERCISES</small>
+          </span>
+          <span>
             <strong>{workout.historicalImport?.version===2 && workout.durationSeconds==null ? 'Not recorded' : formatDuration(workout.durationSeconds)}</strong>
             <small>DURATION</small>
           </span>
@@ -9149,6 +9178,7 @@ export function CompletedWorkoutDetail({ workoutId, state, update, close, setPag
         <SessionFeedbackDisplay value={workout.sessionFeedback} />
         <WorkoutSessionLog
           exercises={workout.exercises}
+          showImages={state.profile.showExerciseImages !== false}
           units={state.profile.units}
         />
       </>}
@@ -9264,9 +9294,7 @@ export function Complete({ state, update, setPage, setDetail, liveFinish, persis
     scroller.scrollTop = 0;
     completionScrollResetRef.current = true;
   }, [liveEntry]);
-  const completedExercises = (session?.exercises || []).filter((item) =>
-    item.sets.some((set) => set.completed),
-  );
+  const completedExercises = loggedSessionExercises(session);
   const summary = session
     ? workoutSetSummary(session)
     : { completed: 0, total: 0 };
@@ -9274,7 +9302,7 @@ export function Complete({ state, update, setPage, setDetail, liveFinish, persis
     session &&
       (session.status === "ended-early" || summary.completed === 0 || summary.completed < summary.total),
   );
-  const setResult = endedEarly
+  const setResult = endedEarly && summary.completed < summary.total
     ? `${summary.completed} of ${pluralize(summary.total, "set")}`
     : pluralize(summary.completed, "set");
   const visibleExercises = endedEarly ? session.exercises : completedExercises;
@@ -9316,7 +9344,7 @@ export function Complete({ state, update, setPage, setDetail, liveFinish, persis
       <div className="stat-grid">
         <div>
           <strong>{session.name}</strong>
-          <small>SESSION</small>
+          <small>{pluralize(completedExercises.length, 'exercise')}</small>
         </div>
         <div>
           <strong>{formatDuration(session.durationSeconds)}</strong>
@@ -9329,7 +9357,7 @@ export function Complete({ state, update, setPage, setDetail, liveFinish, persis
       </div>
       </>}
       {isDeloadWorkout(session) && <p className="completion-deload-note">Deload session. Lighter targets by design, kept apart from progress and records.</p>}
-      <CompletionRecords personalBests={personalBests} units={state.profile.units} />
+      <CompletionRecords personalBests={personalBests} units={state.profile.units} showImages={state.profile.showExerciseImages !== false} />
       {recognition?.type === 'milestone' && <p id={recognitionId} className="completion-recognition">
         <strong>{recognition.label}</strong>
       </p>}
@@ -9346,17 +9374,19 @@ export function Complete({ state, update, setPage, setDetail, liveFinish, persis
       </div>}
       {!endedEarly && <WorkoutSessionLog
         exercises={visibleExercises}
+        showImages={state.profile.showExerciseImages !== false}
         units={state.profile.units}
         label="WORKOUT DETAILS"
         personalBests={personalBests}
       />}
       {!persistenceFailed && session.exercises?.some(exercise => exercise.sets?.some(set => set.completed)) &&
-        <button type="button" className="text-button complete-save-workout" onClick={() => setDetail({ saveWorkoutTemplate: { workoutId: session.id } })}>Save for reuse</button>}
+        <button type="button" className="text-button complete-save-workout" onClick={() => setDetail({ saveWorkoutTemplate: { workoutId: session.id } })}>{session.source==='freestyle'&&state.workouts.length===1?'Save this workout for next time':'Save for reuse'}</button>}
       <WorkoutPhotoMemory workout={session} workouts={state.workouts} update={update} onBusyChange={setPhotoBusy} onViewWorkout={id => setDetail({ completedWorkout: id })} />
       <SessionNoteEditor workout={session} update={update} />
       <SessionFeedbackPrompt key={session.id} workout={session} state={state} update={update} />
       {endedEarly && <WorkoutSessionLog
         exercises={visibleExercises}
+        showImages={state.profile.showExerciseImages !== false}
         units={state.profile.units}
         label="SESSION LOG"
         personalBests={personalBests}
@@ -10024,13 +10054,17 @@ export function coachContextSummary(state) {
       ),
     ),
   );
-  const primary = today
-    ? `${today.name} today · ${today.exercises.length} exercises`
-    : "Rest day today";
+  const completedToday=loggedWorkouts.filter(w=>w.completedAt&&workoutPerformedDate(w)===isoDay());
+  const performed=completedToday.reduce((sum,w)=>sum+workoutSetSummary(w).completed,0);
+  const completedExercises=completedToday.reduce((sum,w)=>sum+w.exercises.filter(ex=>ex.sets?.some(set=>set.completed)).length,0);
+  const primary = !state.activeWorkout && completedToday.length
+    ? (completedToday.length===1 ? (completedToday[0].name||'Workout') : pluralize(completedToday.length,'workout'))+' completed today · '+pluralize(completedExercises,'exercise')+' · '+pluralize(performed,'set')
+    : today ? today.name+' today · '+pluralize(today.exercises.length,'exercise')
+    : state.program ? "Rest day today" : "No workouts planned today";
   if (!loggedWorkouts.length) {
     return {
       primary,
-      secondary: today
+      secondary: !state.program ? state.activeWorkout?"Your active workout is in context.":"Start a workout or build a plan whenever you’re ready." : today
         ? "Your current plan and today’s workout are in context."
         : "Your current plan and weekly schedule are in context.",
     };
@@ -10056,6 +10090,8 @@ export function contextualCoachPrompts(state, now = Date.now()) {
     : flexibleWeekConflict(state) ? [move, shorten, progress]
     : canShorten ? [shorten, move, hasHistory ? progress : explain]
     : [move, explain, progress];
+  if(!state.program&&state.activeWorkout)return [explain,...(hasHistory?[progress]:[])];
+  if(!state.program)return hasHistory?[progress,"Review my last workout"]:["How do I log a workout?"];
   const prompts=[...new Set([...preferred, explain, "Explain my program", "How my plan fits my goals"])]
     .filter(prompt => prompt !== shorten || canShorten)
     .filter(prompt => prompt !== move || canMove)
@@ -10073,6 +10109,9 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
   const [online, setOnline] = useState(navigator.onLine);
   const coachAvailable = online && availability.state === 'ready';
   const connecting = online && availability.state === 'connecting';
+  const canPlan=Boolean(state.program?.days?.length && !dayContext && !state.activeWorkout && !state.activeOptionalSession);
+  const localPlanning=!coachAvailable && canPlan && (Boolean(currentPlanChange(state))||availability.state==='not_configured');
+  const canSend=coachAvailable || localPlanning;
   const [showConnecting, setShowConnecting] = useState(false);
   useEffect(() => {
     if (!connecting) { setShowConnecting(false); return undefined; }
@@ -10320,9 +10359,9 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
       requestAnimationFrame(() => previousFocus?.focus?.());
     };
   }, [menuOpen, newChatConfirm]);
-  const send = async (value, { preserveDraft = false, combineSelection, retryEntry } = {}) => {
+  const send = async (value, { preserveDraft = false, combineSelection, retryEntry, startPlan=false,lockedIds } = {}) => {
     const text = value.trim();
-    if (!text || sendingRef.current?.conversationId === liveState.current.activeCoachConversationId || !coachAvailable || historyId) return;
+    if (!text || sendingRef.current?.conversationId === liveState.current.activeCoachConversationId || !(canSend || (startPlan && canPlan)) || historyId) return;
     // Do not re-run the daily resolver on each send (including after midnight).
     const before = liveState.current.activeCoachConversationId ? liveState.current : enterConversation();
     if (!before) return;
@@ -10353,7 +10392,7 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
     if (!preserveDraft) setMessage('');
     transcriptScroll.latest();
     try {
-      const reply = await AIService.coach(before, text, {selection:combineSelection,requireRemoteSuccess:true,...(requestContext?{requestContext}:{})});
+      const reply = await AIService.coach(before, text, {selection:combineSelection,requireRemoteSuccess:true,...(lockedIds?{lockedIds}:{}),...(!coachAvailable?{planOnly:true}:{}),...(requestContext?{requestContext}:{})});
       const commit = createCoachReplyCommit(identity, reply, saveState);
       flushSync(() => update(commit.update, commit.options));
       if (commit.result.state) liveState.current = commit.result.state;
@@ -10361,15 +10400,15 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
         if (copyMountedRef.current) setConversationError('Couldn’t save the reply. Retry this message.');
         throw Object.assign(new Error('Reply persistence failed'), {code:'local-persistence'});
       }
-      if (commit.result.applied && copyMountedRef.current){availability.success?.();if(requestContext)setDayContext(null);}
+      if (commit.result.applied && copyMountedRef.current){if(reply.source!=='plan-builder')availability.success?.();if(requestContext)setDayContext(null);}
     } catch (error) {
       let applied = false;
       flushSync(() => update(current => {
-        const next = applyCoachRequestResult(current, identity, {requestError:true});
+        const next = applyCoachRequestResult(current, identity, {requestError:error?.code==='ai-declined'?'local-only':true});
         applied = next !== current;
         return next;
       }, {planVersion:false}));
-      if (applied && copyMountedRef.current && error?.code !== 'local-persistence') availability.failure?.(error);
+      if (applied && copyMountedRef.current && coachAvailable && !['local-persistence','ai-declined'].includes(error?.code)) availability.failure?.(error);
     } finally {
       if (sendingRef.current?.requestId === requestId) {
         sendingRef.current=null;
@@ -10632,6 +10671,8 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
     }, { planVersion: { source: "Restored version", reason: "Coach change undone" } });
   const hasConversation = currentMessages.length > 0;
   const prompts = contextualCoachPrompts(state);
+  const startPlan=()=>send('Change my plan',{preserveDraft:true,startPlan:true});
+  const planShortcut=<button type="button" className="text-button" disabled={sending} onClick={startPlan}>Change my plan</button>;
   const contextSummary = coachContextSummary(state);
   const choosePrompt = (prompt) => {
     if(prompt===COMBINE_WORKOUTS_PROMPT){beginCombine();return;}
@@ -10664,7 +10705,7 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
       <div className="coach-content-surface" ref={contentRef}>
         <header className="coach-header">
           <div className="coach-header-context">
-            {conversationFromHistory && <button ref={conversationBackRef} type="button" className="coach-conversation-back" aria-label="Back to conversation history" onClick={openHistory}>‹</button>}
+            {conversationFromHistory && <button ref={conversationBackRef} type="button" className="coach-conversation-back" aria-label="Back to conversation history" onClick={openHistory}><NavigationChevron direction="left" /></button>}
             <div>
             <Eyebrow>COACH</Eyebrow>
             {hasConversation && <strong>{conversationFromHistory ? "Chat history" : "Conversation"}</strong>}
@@ -10693,17 +10734,25 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
         </header>
       <div className="coach-scroll" ref={scrollRef} tabIndex={0} aria-label="Coach conversation" data-scroll-mode={transcriptScroll.mode}>
         <div className="coach-transcript" ref={transcriptRef}>
-        {conversationError && !newChatConfirm && <div className="offline-banner" role="alert">{conversationError} <button type="button" className="text-button" onClick={()=>enterConversation()}>Try again</button></div>}
+        {conversationError && !newChatConfirm && <div className="offline-banner coach-save-error" role="alert"><span>{conversationError.replace(/ Try again\.$/, '')}</span> <button type="button" className="text-button" onClick={()=>enterConversation()}>Try again</button></div>}
         {!hasConversation && (
           <header className="coach-intro">
-            <h1>Your plan and real training data, in context.</h1>
+            <h1>{state.program?'Your plan and real training data, in context.':'Your training, in context.'}</h1>
           </header>
         )}
-        {!coachAvailable && !connecting && (
+        {!conversationFromHistory&&<div className="coach-review-links">
+          <button type="button" className="text-button" onClick={()=>setDetail('coach-weekly')}>Weekly check-in</button>
+          <button type="button" className="text-button" onClick={()=>setDetail({coachMemory:{}})}>Coach memory</button>
+        </div>}
+        {localPlanning&&availability.state==='not_configured'&&!hasConversation?<div className="offline-banner" role="status">
+          <p>General chat with Coach is not enabled for this app. Plans and memory work locally.</p>
+        </div>:localPlanning&&<p className="sheet-footnote">Local plan builder · Plans and memory</p>}
+        {!canSend && !connecting && (
           <div className="offline-banner" role="status">
             <p>{availabilityCopy?.text}</p>
             {availabilityCopy?.action && <button type="button" className="text-button" onClick={() => availability.retry?.()}>{availabilityCopy.action}</button>}
             {availabilityCopy?.signIn && <button type="button" className="text-button" onClick={() => setPage('profile')}>Account &amp; Sync</button>}
+            {canPlan && hasConversation && !conversationFromHistory && planShortcut}
           </div>
         )}
         {import.meta.env.DEV && new URLSearchParams(location.search).get('coachDebug') === '1' && <AnimatedDetails className="coach-runtime-diagnostics"><summary>Coach diagnostics · local only</summary><p>State: {availability.state} · reason: {availability.reason || 'ready'} · auth: {availability.auth || 'ready'} · network: {online ? 'online' : 'offline'}</p>{availability.lastFailure && <p>Last failure: {availability.lastFailure.reason} · {new Date(availability.lastFailure.at).toLocaleTimeString()}</p>}</AnimatedDetails>}
@@ -10714,11 +10763,12 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
               <strong>{contextSummary.primary}</strong>
               <p>{contextSummary.secondary}</p>
             </aside>
-            <section className="prompt-list">
+            {(canPlan||availability.state!=='not_configured')&&<section className="prompt-list">
               <Eyebrow>SHORTCUTS</Eyebrow>
               <p className="coach-shortcut-helper">Review proposed changes before you apply them.</p>
               <div>
-                {prompts.map((prompt) => (
+                {canPlan && planShortcut}
+                {availability.state!=='not_configured'&&prompts.map((prompt) => (
                   <button
                     type="button"
                     key={prompt}
@@ -10729,7 +10779,7 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
                   </button>
                 ))}
               </div>
-            </section>
+            </section>}
           </>
         )}
         <section className="conversation" role="log" aria-live="off" aria-label="Messages">
@@ -10741,6 +10791,24 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
               {(entry.reply || (sending && !conversationFromHistory && sendingRef.current?.entryId === entry.id)) && <CoachReply entryId={entry.id} text={entry.reply?.text} thinking={!entry.reply} copyAction={copyAction(entry.id, 'coach', entry.reply?.text)} />}
               {entry.reply ? (
                 <>
+                  {entry.reply.memorySuggestion&&!conversationFromHistory&&entry===latestMessage&&
+                    (entry.memoryReviewed?<p className="sheet-footnote">{entry.reply.sl?'Nastavitve shranjene.':'Preferences saved.'}</p>:
+                      <button className="button secondary" onClick={()=>setDetail({coachMemory:{suggestion:entry.reply.memorySuggestion,entryId:entry.id}})}>{entry.reply.sl?'PREGLEJ SPOMIN':'REVIEW MEMORY'}</button>)}
+                  {entry.reply.planChange && !conversationFromHistory && entry.coachWorkflowStatus!=='cancelled' &&
+                    (entry.actionResult || entry===latestMessage) && <CoachPlanCard edit={()=>setDetail({editPlan:{}})}
+                      entry={entry} state={state} busy={sending}
+                      send={(value,options)=>send(value,{preserveDraft:true,...options})}
+                      cancel={()=>update(current=>{
+                        const stored=current.conversations.find(e=>e.id===entry.id);
+                        if(stored && !stored.actionResult)stored.coachWorkflowStatus='cancelled';
+                        return current;
+                      },{planVersion:false})}
+                      apply={(defer=false)=>{
+                        const next=applyCoachPlan(liveState.current,entry.id,saveState,defer);
+                        liveState.current=next;
+                        update(()=>next,{planVersion:false,persistedState:next});
+                      }}/>}
+                  {conversationFromHistory && entry.reply.planChange?.preview && <p className="coach-history-action">{entry.reply.planChange.preview.name} · {entry.actionResult?.status==='applied'?'Applied':entry.actionResult?.status==='scheduled'?'Saved for next block':'Not applied'}</p>}
                   {!conversationFromHistory && entry===latestMessage && entry.reply.missedChoices?.map(choice=><button className="list-row" key={choice.id} data-coach-anchor={`${entry.id}:missed:${choice.id}`} onClick={()=>setDetail({flexibleWeek:{sessionId:choice.id}})}><span>{choice.label}</span><NavigationChevron/></button>)}
                   {!conversationFromHistory && pendingIds.has(entry.id) && entry.reply.combineRequest && <CoachCombineChoices key={entry.id} request={entry.reply.combineRequest} busy={sending||!coachAvailable} selection={entry.combineSelection || []} onSelectionChange={selection=>update(current=>{const stored=current.conversations.find(e=>e.id===entry.id);if(stored)stored.combineSelection=selection;return touchCoachConversation(current,current.activeCoachConversationId,Date.now(),{user:true});},{planVersion:false})} onSend={(text,selection)=>send(text,{preserveDraft:true,combineSelection:selection})} />}
                   {!conversationFromHistory && entry===latestMessage && entry.coachWorkflowStatus !== 'cancelled' && !entry.combineReviewCancelled && combineRecovery && <CoachCombineRecovery request={combineRecovery} state={state} busy={sending} canRetry={coachAvailable} onReview={target=>setDetail({editPlan:{reviewExerciseIds:[target.exerciseEntryId]}})} onConfirmMatch={target=>confirmSourceMatch(entry,target)} onRetry={selection=>send('Prepare the combined workout again.',{preserveDraft:true,combineSelection:selection})} />}
@@ -10761,14 +10829,14 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
                     />
                   )}
                 </>
-              ) : !sending && !conversationFromHistory && entry.coachWorkflowStatus !== 'cancelled' ? <div className="coach-interrupted"><p>The reply didn’t finish.</p><button type="button" className="text-button" disabled={!coachAvailable} onClick={()=>send(entry.user,{preserveDraft:true,retryEntry:entry})}>Retry reply</button></div> : null}
+              ) : !sending && !conversationFromHistory && entry.coachWorkflowStatus !== 'cancelled' ? <div className="coach-interrupted"><p>{entry.requestError==='local-only'?'Message kept on this device. Nothing sent to OpenAI.':'The reply didn’t finish.'}</p><button type="button" className="text-button" disabled={!coachAvailable} onClick={()=>send(entry.user,{preserveDraft:true,retryEntry:entry})}>Retry reply</button></div> : null}
             </div>
           ))}
         </section>
         </div>
       </div>
       <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
-        {!conversationFromHistory && (sending ? 'Coach is thinking.' : latestMessage?.requestError ? 'The reply didn’t finish. Retry is available.' : latestMessage?.reply ? 'Coach response ready.' : '')}
+        {!conversationFromHistory && (sending ? 'Coach is thinking.' : latestMessage?.requestError==='local-only' ? 'Message kept on this device.' : latestMessage?.requestError ? 'The reply didn’t finish. Retry is available.' : latestMessage?.reply ? 'Coach response ready.' : '')}
       </div>
       {transcriptScroll.showLatest && <div className="coach-latest-dock">
         <button type="button" className={`coach-latest${transcriptScroll.latestExiting ? " is-exiting" : ""}`} aria-label="Jump to latest message" tabIndex={transcriptScroll.latestExiting ? -1 : undefined} onClick={event => {
@@ -10780,7 +10848,7 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
         </button>
       </div>}
       {!conversationFromHistory && <form
-        className={`coach-input${coachAvailable ? "" : " is-unavailable"}`}
+        className={`coach-input${canSend ? "" : " is-unavailable"}`}
         onSubmit={(event) => {
           event.preventDefault();
           send(message);
@@ -10795,7 +10863,7 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
           ref={composerRef}
           rows="1"
           aria-label="Ask Coach"
-          disabled={!coachAvailable && !connecting}
+          disabled={!canSend && !connecting}
           value={message}
           onChange={(event) => {
             const draft = event.target.value;
@@ -10812,10 +10880,10 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
               !event.nativeEvent.isComposing
             ) {
               event.preventDefault();
-              if (!sending && coachAvailable && message.trim()) send(message);
+              if (!sending && canSend && message.trim()) send(message);
             }
           }}
-          placeholder={coachAvailable || connecting ? "Ask about your training…" : availabilityCopy?.placeholder}
+          placeholder={localPlanning?"Plan changes or preferences…":coachAvailable || connecting ? "Ask about your training…" : availabilityCopy?.placeholder}
         />
         <Button
           type="submit"
@@ -10825,8 +10893,8 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
             if (event.button === 0 && document.activeElement === composerRef.current)
               event.preventDefault();
           }}
-          className={`coach-send ${!coachAvailable ? "is-unavailable" : sending ? "is-sending" : message.trim() ? "is-ready" : "is-empty"}`}
-          disabled={sending || !coachAvailable || !message.trim()}
+          className={`coach-send ${!canSend ? "is-unavailable" : sending ? "is-sending" : message.trim() ? "is-ready" : "is-empty"}`}
+          disabled={sending || !canSend || !message.trim()}
           aria-label={sending ? "Sending message" : "Send message"}
           aria-busy={sending}
         >
@@ -10849,14 +10917,14 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
               aria-label="Back to Coach"
               onClick={closeHistory}
             >
-              ‹
+              <NavigationChevron direction="left" />
             </button>
             <h2 id="coach-history-title">Chat history</h2>
             <button type="button" onClick={newConversation}>
               New chat
             </button>
           </header>
-          {conversationError && !newChatConfirm && <p className="offline-banner" role="alert">{conversationError} <button className="text-button" onClick={newConversation}>Try again</button></p>}
+          {conversationError && !newChatConfirm && <p className="offline-banner coach-save-error" role="alert"><span>{conversationError.replace(/ Try again\.$/, '')}</span> <button className="text-button" onClick={newConversation}>Try again</button></p>}
           <div
             className="coach-history-scroll"
             ref={historyScrollRef}
@@ -11306,8 +11374,8 @@ function WeightEditor({ state, update, request, setDetail }) {
             <button
               type="button"
               className="weight-delete-action"
-              onClick={() => {
-                if (!confirm("Delete this weight check-in?")) return;
+              onClick={async () => {
+                if (!await confirmEdit("This weight check-in will be removed from Progress.","Delete")) return;
                 update((current) => {
                   current.weightCheckins = current.weightCheckins.filter(
                     (item) => item.id !== entry.id,
@@ -11560,6 +11628,7 @@ export function Progress({ state, update, setDetail, setPage }) {
   const photos = useWorkoutPhotoCollection(state.workouts);
   const reviewDate = new Date();
   const weeklyReview = weeklyPerformanceReview(state, reviewDate, WEEKLY_REVIEW_OPTIONS);
+  const weeklyCount=weeklyReview.completed+weeklyReview.freestyleCompleted;
   const consistency = weeklyReviewConsistency(state, reviewDate, weeklyReview);
   const weekComplete =
     consistency.planned > 0 &&
@@ -11734,7 +11803,7 @@ export function Progress({ state, update, setDetail, setPage }) {
           </p>
         )}
         <div className={`weekly-review-card${weeklyReview.empty ? " is-empty" : ""}`}>
-          {!state.program ? <div className="consistency" aria-label={`${weeklyReview.completed + weeklyReview.freestyleCompleted} workouts completed this week`}><strong>{weeklyReview.completed + weeklyReview.freestyleCompleted}</strong><span>workouts completed this week</span></div> : consistency.planned > 0 ? (
+          {!state.program ? <div className="consistency" aria-label={`${pluralize(weeklyCount,"workout")} completed this week`}><strong>{weeklyCount}</strong><span>{weeklyCount===1?"workout":"workouts"} completed this week</span></div> : consistency.planned > 0 ? (
             <>
               <div
                 className="consistency"
@@ -11793,7 +11862,7 @@ export function Progress({ state, update, setDetail, setPage }) {
             )}
           </dl>
           <div className="weekly-review-summary">
-            {(state.program?weeklyReview.summary:[`${weeklyReview.completed+weeklyReview.freestyleCompleted} ${weeklyReview.completed+weeklyReview.freestyleCompleted===1?'workout':'workouts'} completed this week.`, ...weeklyReview.summary.filter(line=>!/planned|sessions completed|freestyle .*logged separately/i.test(line))]).slice(0,4).map((line) => <p key={line}>{line}</p>)}
+            {(state.program?weeklyReview.summary:weeklyReview.summary.filter(line=>!/planned|sessions completed|freestyle .*logged separately/i.test(line))).slice(0,4).map((line) => <p key={line}>{line}</p>)}
           </div>
         </div>
       </section>
@@ -12125,6 +12194,7 @@ export function Profile({ state, update, setDetail, setPage, onLogout, accountSy
     outgoingPage.current = profileRef.current?.dataset.swipeBackCommitted ? null : capturePageSurface(profileRef.current);
   };
   const openArea = (next, event) => {
+    if(next==='display'&&standalonePageZoomMode()==='browser'){setDetail('appearance');return;}
     captureProfilePage();
     if (next === 'diagnostics') { restoreDataParent.current = rememberSwipeParent(profileRef.current); dataPosition.current = window.scrollY; }
     else { rememberSwipeParent(profileRef.current); hubPosition.current = window.scrollY; returnControl.current = next; }
@@ -12273,7 +12343,7 @@ export function Profile({ state, update, setDetail, setPage, onLogout, accountSy
           ['help','Help','Sign-in, backups and workout basics'],
         ].map(([id,title,summary])=><ExerciseNavigationButton data-profile-area={id} key={id} className="list-row" onClick={event=>openArea(id,event)}><span><span className="theme-title"><strong>{title}</strong>{id === 'display' && personalThemes.hasNewThemes && <ThemeNewBadge returning={personalThemes.themeNoticeReturning}/>}</span><small>{summary}</small></span><NavigationChevron/></ExerciseNavigationButton>)}
       </section>}
-      {area === 'help' && <ProfileHelp/>}
+      {area === 'help' && <><ProfileHelp/><PrivacySettings/></>}
       {area === 'account' && <AccountSyncPanel sync={accountSync} displayName={p.name} Modal={ModalLayer} backgroundRef={profileRef} onBackup={() => setDetail('backup-rook')} />}
       {area === 'training' && <>
         <ExerciseNavigationButton className="list-row profile-group-end" onClick={()=>setDetail('saved-workouts')}><span><strong>Workouts</strong><small>{state.program?'Your plan and saved workouts':'Your reusable workouts'}</small></span><NavigationChevron/></ExerciseNavigationButton>
@@ -12362,8 +12432,8 @@ export function Profile({ state, update, setDetail, setPage, onLogout, accountSy
           </span>
           <NavigationChevron/>
         </ExerciseNavigationButton>
-        <ExerciseNavigationButton className="list-row" disabled={Boolean(state.activeWorkout)} onClick={() => setDetail("edit-plan")}>
-          <span><strong>Edit plan</strong><small>{state.activeWorkout ? "Finish your active workout first." : "Exercises, sets and targets"}</small></span>
+        <ExerciseNavigationButton className="list-row" disabled={Boolean(state.activeWorkout || state.activeOptionalSession)} onClick={() => setDetail("edit-plan")}>
+          <span><strong>Edit plan</strong><small>{state.activeWorkout || state.activeOptionalSession ? "Finish your active workout first." : "Training days, exercises, sets and targets"}</small></span>
           <NavigationChevron/>
         </ExerciseNavigationButton>
         <ExerciseNavigationButton className="list-row" onClick={() => setDetail("plan-history")}>
@@ -12428,6 +12498,7 @@ export function Profile({ state, update, setDetail, setPage, onLogout, accountSy
       </section>}
       {area === 'display' && <StandalonePageZoomPreference Switch={SettingSwitch} />}
       {area === 'data' && <><section className="profile-data-actions profile-settings-list">
+        <p className="sheet-footnote">Account sync covers your profile, plan and workout history. For photos, Coach conversations and memory, transfer a private backup to your new phone.</p>
         <Eyebrow>DATA</Eyebrow>
         <ExerciseNavigationButton className="list-row" onClick={() => setDetail("import-workout-history")}>
           <span>
@@ -12826,7 +12897,7 @@ function TrainingRestrictions({ state, update, close, reviewPlan }) {
                     <strong>{suggestion.exerciseName}</strong>
                     <small>{suggestion.dayName}</small>
                   </span>
-                  <select
+                  <SettingsSelect
                     aria-label={`Plan change for ${suggestion.exerciseName} in ${suggestion.dayName}`}
                     value={suggestion.choice}
                     onChange={(event) =>
@@ -12857,7 +12928,7 @@ function TrainingRestrictions({ state, update, close, reviewPlan }) {
                     {!suggestion.candidates.length && !suggestion.canRemove && (
                       <option value="review">Review manually</option>
                     )}
-                  </select>
+                  </SettingsSelect>
                   {suggestion.choice !== "review" && (
                     <small className="restriction-change-effect">
                       {suggestion.choice === "remove"
@@ -13010,7 +13081,7 @@ function TrainingPriorities({ state, update, close, adjustPlan }) {
       setSaved(false);
       return { ...current, manual: next };
     });
-  if (reviewOpen)
+  if (reviewOpen && isAdultProfile(state.profile))
     return (
       <PhysiqueReview
         profile={{ ...state.profile, prioritySources: sources }}
@@ -13050,7 +13121,7 @@ function TrainingPriorities({ state, update, close, adjustPlan }) {
       <span id="priority-limit-reason" className="visually-hidden">
         Maximum of two priorities selected. Deselect one to choose another.
       </span>
-      {!preferencesOnly && <button
+      {!preferencesOnly && isAdultProfile(state.profile) && <button
         className="physique-review-entry"
         onClick={() => setReviewOpen(true)}
       >
@@ -13119,7 +13190,7 @@ function TrainingPriorities({ state, update, close, adjustPlan }) {
           ))}
         </section>
       )}
-      {preferencesOnly && <button
+      {preferencesOnly && isAdultProfile(state.profile) && <button
         className="physique-review-entry"
         onClick={() => setReviewOpen(true)}
       >
@@ -13172,7 +13243,7 @@ export function ScratchPlan({ state, update, close, onPlanAccepted, preserveDraf
     setDays((current) =>
       current.includes(day)
         ? current.filter((value) => value !== day)
-        : current.length >= 6
+        : current.length >= MAX_SCRATCH_DAYS
           ? current
         : WEEKDAYS.filter((value) => current.includes(value) || value === day),
     );
@@ -13182,24 +13253,23 @@ export function ScratchPlan({ state, update, close, onPlanAccepted, preserveDraf
     setDays(WEEKDAYS.filter(day => current.days.some(workout => workout.weekday === day)));
     setEditing(false);
   };
-  const leaveSetup = () => {
+  const leaveSetup = async () => {
     if (!preserveDraftOnClose && draftSessionRef.current?.read().dirty &&
-        !window.confirm('Discard this unfinished Scratch plan and return to start?')) return;
+        !await confirmEdit('Return to the start without this unfinished plan?','Discard','Keep editing')) return;
     close();
   };
-  const begin = () => {
+  const begin = async () => {
     if (draft) {
       const current = draftSessionRef.current.read();
-      const sameDays = current.program.days.length === days.length &&
-        current.program.days.every(workout => days.includes(workout.weekday));
-      if (sameDays) {
-        draftSessionRef.current.rename(name.trim());
-        setEditing(true);
-        return;
+      const { days: nextDays, removed } = reconcileScratchDays(current.program.days, days, profile);
+      if (removed.length && current.dirty) {
+        const labels = removed.map(day => `${day.weekday} · ${day.name}`).join(', ');
+        if (!await confirmEdit(`Remove ${labels} from this draft? Your other workouts will be kept.`)) return;
       }
-      // No round-trip reconciliation exists for a different Scratch schedule.
-      // Rebuilding edited work is an explicit discard, never implicit Continue.
-      if (current.dirty && !window.confirm('Changing training days starts a new Scratch plan. Discard your current draft edits and start again?')) return;
+      draftSessionRef.current.updateSetup(name.trim(), nextDays);
+      setSaveError('');
+      setEditing(true);
+      return;
     }
     setSaveError('');
     setDraft({
@@ -13210,17 +13280,7 @@ export function ScratchPlan({ state, update, close, onPlanAccepted, preserveDraf
       userEdited: true,
       version: 1,
       createdAt: new Date().toISOString(),
-      days: days.map((day) => ({
-        id: uid(`manual-day-${day}`),
-        weekday: day,
-        location:
-          profile.environment === "Home gym" ? "Home" : "Commercial gym",
-        type: "workout",
-        name: `${day} Workout`,
-        nameEdited: true,
-        estimatedMinutes: 0,
-        exercises: [],
-      })),
+      days: days.map(day => newTrainingDay(day, profile)),
     });
     setEditing(true);
   };
@@ -13229,7 +13289,7 @@ export function ScratchPlan({ state, update, close, onPlanAccepted, preserveDraf
     const checked = validateProgram(program, validationProfile, {
       preserveSchedule: true,
     });
-    if (!checked.valid) return;
+    if (!checked.valid) { setSaveError(checked.errors[0]); return; }
     trackFunnelEvent("onboarding_completed", {
       path: "scratch",
       source: "manual",
@@ -13251,16 +13311,16 @@ export function ScratchPlan({ state, update, close, onPlanAccepted, preserveDraf
             aria-label="Back to plan setup"
             onClick={backToSetup}
           >
-            ‹
+            <NavigationChevron direction="left" />
           </button>
           <strong>Manual plan</strong>
           <span />
         </header>
-        {saveError && <p className="offline-banner" role="alert">{saveError}</p>}
         <PlanEditor
           source={draft}
           profile={profile}
           mode="scratch"
+          saveError={saveError}
           active={editing}
           scratchSessionRef={draftSessionRef}
           exerciseState={state}
@@ -13274,7 +13334,7 @@ export function ScratchPlan({ state, update, close, onPlanAccepted, preserveDraf
     {!editing && <main className="screen detail-screen initial-import-screen scratch-plan-screen">
       <header className="detail-header">
         {preserveDraftOnClose ? <FirstRunBackButton onClick={leaveSetup} label="Back to start" />
-          : <button type="button" aria-label="Back to start" onClick={leaveSetup}>‹</button>}
+          : <button type="button" aria-label="Back to start" onClick={leaveSetup}><NavigationChevron direction="left" /></button>}
         <strong>Start from scratch</strong>
         <span />
       </header>
@@ -13309,7 +13369,7 @@ export function ScratchPlan({ state, update, close, onPlanAccepted, preserveDraf
                 aria-label={day}
                 className={selected ? "selected" : ""}
                 aria-pressed={selected}
-                disabled={!selected && days.length >= 6}
+                disabled={!selected && days.length >= MAX_SCRATCH_DAYS}
                 onClick={() => toggleDay(day)}
               >
                 {day}
@@ -13322,8 +13382,8 @@ export function ScratchPlan({ state, update, close, onPlanAccepted, preserveDraf
             ? `${days.length} training ${days.length === 1 ? "day" : "days"} selected`
             : "Choose at least one day"}
         </small>
-        {days.length >= 6 && (
-          <small className="scratch-days-limit">Up to 6 training days</small>
+        {days.length >= MAX_SCRATCH_DAYS && (
+          <small className="scratch-days-limit">Up to {MAX_SCRATCH_DAYS} training days</small>
         )}
       </section>
       <Button disabled={!name.trim() || !days.length} onClick={begin}>
@@ -13495,6 +13555,47 @@ function bestSwapCandidates(exercise, profile, candidates, preferences, limit = 
       (item.pattern === source.pattern || (primary && item.muscles?.[0] === primary)))
     .slice(0, limit);
 }
+function TrainingDaySheet({ days, day, backgroundRef, returnFocusRef, onApply, onClose }) {
+  const [selected, setSelected] = useState(day.weekday);
+  const [removing, setRemoving] = useState(false);
+  const pending = useRef(null);
+  const title = 'Edit training day';
+  const finish = () => {
+    onClose();
+    if (pending.current) onApply(pending.current);
+  };
+  if (removing) return <DestructiveConfirmationSheet Modal={ModalLayer} Header={SheetHeader}
+    title={`Remove ${day.weekday} workout?`}
+    description={`${day.name} will be removed when you save your plan. Logged workouts will stay in your history.`}
+    confirmLabel="REMOVE DAY" keepLabel="KEEP DAY" closeLabel="Close remove day confirmation"
+    backgroundRef={backgroundRef} returnFocusRef={returnFocusRef}
+    confirm={close => { pending.current = { remove: true }; close(); }} close={finish} />;
+  return createPortal(<ModalLayer close={finish} backgroundRef={backgroundRef} returnFocusRef={returnFocusRef} lockDocument={false}>
+    {close => <main className="screen detail-screen plan-workout-actions-sheet training-day-sheet"
+      role="dialog" aria-modal="true" aria-label={title}>
+      <SheetHeader title={title} onClose={close} />
+      <div className="plan-workout-actions-body">
+        <p className="plan-workout-action-source">{day.weekday} · {workoutDisplayParts(day, day.weekday).primary}</p>
+        <section className="scratch-days" aria-label="Training day">
+          <div className="scratch-day-options">
+            {WEEKDAYS.map(value => <button key={value} type="button" aria-pressed={selected === value}
+              className={selected === value ? 'selected' : ''}
+              disabled={days.some(item => item.id !== day.id && item.weekday === value)}
+              onClick={() => setSelected(value)}>{value}</button>)}
+          </div>
+        </section>
+      </div>
+      <SheetActionFooter separate>
+        <Button disabled={selected === day.weekday}
+          onClick={() => { pending.current = { weekday: selected }; close(); }}>
+          MOVE WORKOUT
+        </Button>
+        {days.length > 1 && <Button variant="quiet" onClick={() => setRemoving(true)}>REMOVE DAY</Button>}
+      </SheetActionFooter>
+    </main>}
+  </ModalLayer>, document.body);
+}
+
 export function PlanEditor({
   source,
   profile,
@@ -13519,6 +13620,7 @@ export function PlanEditor({
   todayPreparation = false,
   copyOverride = null,
 }) {
+  const editWeek = mode === "edit" && !workoutOnly;
   const withWarmupPreference = (value) => {
     const next = {
       ...clone(value),
@@ -13526,6 +13628,7 @@ export function PlanEditor({
         value.includeRecommendedWarmups ??
         profile.recommendedWarmupsEnabled !== false,
     };
+    if (editWeek && !sourceReview) next.days = chronologicalProgramDays(next.days);
     if(mode==='import')for(const day of next.days||[])for(const exercise of day.exercises||[])applySavedPlanImportMatch(exercise,exerciseState);
     return next;
   };
@@ -13728,10 +13831,41 @@ export function PlanEditor({
   const pairingTriggerRef = useRef(null);
   const [expandedWarmupDayId, setExpandedWarmupDayId] = useState(null);
   const [collapsedDayIds, setCollapsedDayIds] = useState([]);
+  const [dayEditor, setDayEditor] = useState(null);
+  const openDayEditor = (event, day) => {
+    workoutActionsTriggerRef.current = event.currentTarget;
+    workoutActionsBackgroundRef.current = reorderRootRef.current?.closest('.screen');
+    setDayEditor(day);
+  };
+  const revealDay = useRef(null);
+  const resetDayTools = () => {
+    exerciseAddPicker.current = null;
+    setAddingToDayId(null);
+    setExercisePickerId(null);
+    setExerciseQuery('');
+    setWorkoutActionsDayId(null);
+    setDayEditor(null);
+    setExpandedExerciseId(null);
+    setExpandedWarmupDayId(null);
+    setPrescriptionEditorId(null);
+    setWeightEditorId(null);
+    setCustomAddNotice('');
+  };
   const resetKey = `${source.id}|${reviewExerciseIds.join("|")}`;
   const initializedKey = useRef(resetKey);
   const revealedReviewTarget = useRef(null);
   const reorderRootRef = useRef(null);
+  useLayoutEffect(() => {
+    if (!revealDay.current) return;
+    const target = Array.from(reorderRootRef.current?.querySelectorAll('[data-reorder-workout-section]') || [])
+      .find(node => node.dataset.dayId === revealDay.current);
+    revealDay.current = null;
+    const frame = requestAnimationFrame(() => {
+      focusNavigationTarget(target?.querySelector('.plan-workout-drag-surface'));
+      target?.scrollIntoView?.({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [program.days]);
   useSwipeActionList(reorderRootRef, active && (mode === 'edit' || mode === 'scratch'));
   const editorRemoveUndo = useExerciseRemoveUndo();
   const reorderGestureRef = useRef(null);
@@ -13772,9 +13906,12 @@ export function PlanEditor({
       flushSync(() => [...pendingNumberCommits.current].forEach(commit => commit()));
       return { program: programRef.current, dirty: dirtyRef.current };
     },
-    rename(name) {
-      if (programRef.current.name === name) return;
-      setProgram(current => ({ ...current, name, nameEdited: true }));
+    updateSetup(name, days) {
+      const current = programRef.current;
+      const sameDays = current.days.length === days.length && current.days.every((day, i) => day === days[i]);
+      if (current.name === name && sameDays) return;
+      if (!sameDays) resetDayTools();
+      setProgram({ ...current, name, nameEdited: true, days });
       setDirty(true);
     },
   }), []);
@@ -13796,18 +13933,11 @@ export function PlanEditor({
     importReviewSource.current = next;
     setProgram(next);
     setDirty(false);
+    resetDayTools();
     setExpandedExerciseId(reviewExerciseIds[0] || firstUnresolvedExercise(next));
-    setExercisePickerId(null);
-    setExerciseQuery("");
     setRememberMatchIds([]);
-    setPrescriptionEditorId(null);
-    setWeightEditorId(null);
-    setAddingToDayId(null);
-    exerciseAddPicker.current = null;
     setRemovedExercises([]);
-    setWorkoutActionsDayId(null);
     setPairingExerciseId(null);
-    setExpandedWarmupDayId(null);
     setCollapsedDayIds([]);
   }, [resetKey]);
   useEffect(() => {
@@ -13855,10 +13985,14 @@ export function PlanEditor({
   const supportsReorder = mode === "edit" || importReview || mode === "review" || scratch;
   const allowReorder = supportsReorder;
   const allowAddExercises = supportsReorder;
+  // Keep appended workouts at the bottom, including a wrap past Sunday.
+  // prepareWeeklyEdit returns the saved plan to calendar order.
+  const preserveOrder = editWeek || Boolean(sourceReview);
   const orderedProgramDays = useMemo(
-    () => sourceReview ? program.days : chronologicalProgramDays(program.days),
-    [program.days, sourceReview],
+    () => preserveOrder ? program.days : chronologicalProgramDays(program.days),
+    [program.days, preserveOrder],
   );
+  const nextWeekday = editWeek ? nextTrainingWeekday(orderedProgramDays) : null;
   const unresolved = program.days
     .flatMap((day) => day.exercises)
     .filter((exercise) =>
@@ -13937,9 +14071,11 @@ export function PlanEditor({
       current.days,
       gesture.dayId,
       gesture.targetIndex,
+      { preserveOrder },
     );
     if (moved === current.days) return false;
     const destination = moved.find((day) => day.id === gesture.dayId);
+    if (editWeek && !gesture.animate) revealDay.current = gesture.dayId;
     const apply = () => setProgram({ ...current, days: moved, scheduleOrderEdited: true });
     if (gesture.animate) runRookViewTransition(apply);
     else apply();
@@ -13974,7 +14110,7 @@ export function PlanEditor({
     });
   };
   const moveWorkoutWithControls = (dayId, destination) => {
-    const days = chronologicalProgramDays(programRef.current.days);
+    const days = preserveOrder ? programRef.current.days : chronologicalProgramDays(programRef.current.days);
     const sourceIndex = days.findIndex((day) => day.id === dayId);
     if (sourceIndex < 0) return;
     const targetIndex =
@@ -14079,7 +14215,7 @@ export function PlanEditor({
     });
     setPairingExerciseId(null);
   };
-  const removeExercise = (dayId, exerciseId) => {
+  const removeExercise = async (dayId, exerciseId) => {
     if(importReview){removeImportEntry(dayId,exerciseId);return;}
     const sourceDay = programRef.current?.days.find((item) => item.id === dayId);
     const removed = sourceDay?.exercises.find((item) => item.id === exerciseId);
@@ -14103,7 +14239,7 @@ export function PlanEditor({
     }
     if (
       removed.supersetId &&
-      !confirm(
+      !await confirmEdit(
         `Remove ${exerciseName(removed)}? Its partner will stay in the day and the superset pairing will be removed.`,
       )
     )
@@ -14594,6 +14730,44 @@ export function PlanEditor({
       current.filter((dayId) => dayId !== targetDayId),
     );
   };
+  const changeWeek = (days, focusId) => {
+    resetDayTools();
+    setDirty(true);
+    revealDay.current = focusId;
+    setProgram(current => ({ ...current, days, scheduleOrderEdited: true }));
+  };
+  const firstExerciseButtons=useRef(new Map());
+  const addedDayId=useRef(null);
+  const focusFirstExercise=id=>{
+    const button=firstExerciseButtons.current.get(id);
+    button?.focus({preventScroll:true});
+    button?.scrollIntoView?.({block:'center',inline:'nearest',behavior:'instant'});
+  };
+  useLayoutEffect(()=>{
+    const id=addedDayId.current;
+    if(!id)return;
+    const frame=requestAnimationFrame(()=>{focusFirstExercise(id);addedDayId.current=null;});
+    return ()=>cancelAnimationFrame(frame);
+  },[program.days]);
+  const addTrainingDay = () => {
+    if (!nextWeekday || reorderGestureRef.current) return;
+    const day = newTrainingDay(nextWeekday, profile);
+    addedDayId.current=day.id;
+    changeWeek([...program.days, day], day.id);
+    setReorderAnnouncement(`${nextWeekday} workout added.`);
+  };
+  const moveDay = (day, weekday) => {
+    if (program.days.some(item => item.weekday === weekday)) return;
+    changeWeek(chronologicalProgramDays(program.days.map(item => item.id === day.id ? moveTrainingDay(item, weekday) : item)), day.id);
+    setReorderAnnouncement(`${day.weekday} workout moved to ${weekday}.`);
+  };
+  const removeDay = day => {
+    if (program.days.length <= 1) return;
+    const index = orderedProgramDays.findIndex(item => item.id === day.id);
+    const remaining = orderedProgramDays.filter(item => item.id !== day.id);
+    changeWeek(remaining, remaining[Math.min(index, remaining.length - 1)].id);
+    setReorderAnnouncement(`${day.weekday} workout removed.`);
+  };
   const toggleDayDetails = (dayId) =>
     setCollapsedDayIds((current) =>
       current.includes(dayId)
@@ -14690,7 +14864,7 @@ export function PlanEditor({
             ? day.workoutName
             : workoutDisplayParts(day, day.weekday).primary || "",
         ).trim() &&
-        (!scratch && !workoutOnly || day.exercises.length >= 1),
+        (!directEditor || day.exercises.length >= 1),
     );
   const saveProgram = (event) => {
     if (catalogNeeded || reorderGestureRef.current) return;
@@ -14719,13 +14893,13 @@ export function PlanEditor({
       updatedAt: new Date().toISOString(),
     });
   };
-  const scratchEmptyDays = scratch ? program.days.filter(day => !day.exercises.length) : [];
-  const scratchReadiness = !scratch ? ''
+  const emptyDays = directEditor ? program.days.filter(day => !day.exercises.length) : [];
+  const readiness = !scratch && !editWeek ? ''
     : !String(program.name || '').trim() ? 'Enter a plan name to continue.'
     : program.days.some(day => !String(day.workoutName !== undefined ? day.workoutName : workoutDisplayParts(day, day.weekday).primary || '').trim()) ? 'Enter a name for each workout to continue.'
     : unresolved > 0 ? 'Review the unresolved exercises to continue.'
-    : scratchEmptyDays.length === 1 ? `${scratchEmptyDays[0].weekday} still needs an exercise.`
-    : scratchEmptyDays.length ? 'Add an exercise to each day to continue.' : '';
+    : emptyDays.length === 1 ? `${emptyDays[0].weekday} still needs an exercise.`
+    : emptyDays.length ? 'Add an exercise to each day to continue.' : '';
   const planNameField = <label className="plan-name-field">
     <span>{scratch ? 'Plan name' : 'WEEKLY PLAN NAME'}</span>
     <input aria-label="Weekly plan name" type="text" maxLength={60}
@@ -14764,6 +14938,10 @@ export function PlanEditor({
           }}
         />
       </ModalLayer>, document.body)}
+      {dayEditor && <TrainingDaySheet days={orderedProgramDays} day={dayEditor}
+        backgroundRef={workoutActionsBackgroundRef} returnFocusRef={workoutActionsTriggerRef}
+        onClose={() => setDayEditor(null)}
+        onApply={({ remove, weekday }) => remove ? removeDay(dayEditor) : moveDay(dayEditor, weekday)} />}
       {workoutActionsDayId && createPortal(<ModalLayer close={() => setWorkoutActionsDayId(null)} backgroundRef={workoutActionsBackgroundRef} returnFocusRef={workoutActionsTriggerRef}>
         <WorkoutActionsSheet day={program.days.find(day => day.id === workoutActionsDayId)} days={orderedProgramDays}
           collapsed={collapsedDayIds.includes(workoutActionsDayId)} onToggle={() => toggleDayDetails(workoutActionsDayId)} onCopy={copyDayExercises} />
@@ -15037,8 +15215,12 @@ export function PlanEditor({
               <div className="plan-workout-reorder-bar">
 
                 <span className="plan-workout-day-label">{day.weekday ? day.weekday.toUpperCase() : 'DAY NEEDED'}</span>
-                <span className="plan-workout-compact-summary">{dayTitleParts.primary} · {pluralize(exerciseCount, "exercise")}{Number(day.estimatedMinutes) > 0 ? ` · About ${roundedEstimate(day.estimatedMinutes)} min` : ''}</span>
-                {scratch && <button type="button" className="plan-workout-overflow" data-no-reorder aria-label={`Workout options for ${day.weekday} ${dayTitleParts.primary}`}
+                {editWeek && reorderView?.kind !== 'workout' && <button type="button" data-no-reorder
+                  className="text-button training-day-edit" aria-haspopup="dialog"
+                  disabled={Boolean(reorderView) || catalogNeeded} aria-label={`Edit ${day.weekday} training day`}
+                  onClick={event => openDayEditor(event, day)}>Edit day</button>}
+                <span className="plan-workout-compact-summary">{dayTitleParts.primary===day.weekday+' Workout'?'Workout':dayTitleParts.primary} · {pluralize(exerciseCount, "exercise")}{Number(day.estimatedMinutes) > 0 ? ` · About ${roundedEstimate(day.estimatedMinutes)} min` : ''}</span>
+                {scratch && <button type="button" className="plan-workout-overflow" data-no-reorder aria-label={`Workout options for ${dayTitleParts.primary===day.weekday+' Workout'?dayTitleParts.primary:day.weekday+' '+dayTitleParts.primary}`}
                   aria-haspopup="dialog" onClick={event => {
                     workoutActionsTriggerRef.current = event.currentTarget;
                     workoutActionsBackgroundRef.current = reorderRootRef.current?.closest('.screen');
@@ -15050,7 +15232,7 @@ export function PlanEditor({
                   role="button"
                   tabIndex="0"
                   aria-describedby="plan-reorder-help"
-                  aria-label={`Reorder ${dayTitleParts.primary}, ${day.weekday} workout`}
+                  aria-label={dayTitleParts.primary===day.weekday+' Workout'?`Reorder ${dayTitleParts.primary}`:`Reorder ${dayTitleParts.primary}, ${day.weekday} workout`}
                   aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
                   data-reorder-kind="workout"
                   data-day-id={day.id}
@@ -15092,11 +15274,11 @@ export function PlanEditor({
               <div className="workout-name-fields">
                 {importReview && <label className="workout-name-field">
                   <span>WORKOUT DAY</span>
-                  <select aria-label={`Calendar day for ${day.name}`} value={day.weekday || ''}
+                  <SettingsSelect aria-label={`Calendar day for ${day.name}`} value={day.weekday || ''}
                     onChange={event => { const value = event.target.value; setProgram(current => ({ ...current, days: current.days.map(item => item.id === day.id ? { ...item, weekday: value } : item) })); setDirty(true); }}>
                     <option value="">Choose day</option>
                     {WEEKDAYS.map(value => <option key={value} value={value} disabled={program.days.some(other => other.id !== day.id && other.weekday === value)}>{value}</option>)}
-                  </select>
+                  </SettingsSelect>
                 </label>}
                 <label className="workout-name-field">
                   {!scratch && <span>{allowReorder ? "WORKOUT NAME" : `${day.weekday.toUpperCase()} WORKOUT NAME`}</span>}
@@ -15801,7 +15983,8 @@ export function PlanEditor({
                             </small>
                           </label>
                         )}
-                        {mode==='edit'&&<PlanWeightReference key={exercise.exerciseId} exercise={exercise} slot={historySlot} showHistory={!todayPreparation} workouts={exerciseState?.workouts} units={profile.units} commits={pendingNumberCommits.current}
+                        {mode==='edit'&&<PlanWeightReference key={exercise.exerciseId} exercise={exercise} slot={historySlot} showHistory={!todayPreparation}
+                          workouts={gymHistory(exerciseState,exerciseState?.workouts || [],exercise)} units={profile.units} commits={pendingNumberCommits.current}
                           onWeightChange={(index,weight)=>setWeight(day.id,exercise.id,index,weight??'')}
                           onWeightsChange={weights=>mutateExercise(day.id,exercise.id,target=>{
                             if(!supportsPlannedLoads(target)||weights.length!==target.sets.length)return;
@@ -16004,11 +16187,11 @@ export function PlanEditor({
                     onCancel={() => { exerciseAddPicker.current = null; setAddingToDayId(null); setExerciseQuery(''); }} />
                 ) : (
                   <div className="plan-workout-tools">
-                    <button type="button" className="plan-workout-add" disabled={!workoutOnly && day.exercises.length >= 8}
+                    <button type="button" className="plan-workout-add" ref={node=>{if(node)firstExerciseButtons.current.set(day.id,node);else firstExerciseButtons.current.delete(day.id);}} disabled={!workoutOnly && day.exercises.length >= 8}
                       onClick={() => { exerciseAddPicker.current = { dayId: day.id, resetKey }; setCollapsedDayIds(current => current.filter(id => id !== day.id)); setAddingToDayId(day.id); setExerciseQuery(''); }}>
                       {exerciseCount === 0 ? '+ Add first exercise' : '+ Add exercise'}
                     </button>
-                    {directEditor && !scratch && !workoutOnly && <button type="button" className="plan-workout-overflow" aria-label={`Workout options for ${day.weekday} ${dayTitleParts.primary}`}
+                    {directEditor && !scratch && !workoutOnly && <button type="button" className="plan-workout-overflow" aria-label={`Workout options for ${dayTitleParts.primary===day.weekday+' Workout'?dayTitleParts.primary:day.weekday+' '+dayTitleParts.primary}`}
                       aria-haspopup="dialog" onClick={event => {
                         workoutActionsTriggerRef.current = event.currentTarget;
                         workoutActionsBackgroundRef.current = reorderRootRef.current?.closest('.screen');
@@ -16022,6 +16205,9 @@ export function PlanEditor({
           </div>
           );
         })}
+        {nextWeekday && <button type="button" className="text-button plan-add-day"
+          disabled={Boolean(reorderView) || catalogNeeded || saving}
+          onClick={addTrainingDay}>+ Add day</button>}
         {reorderView && (
           <div
             ref={reorderPreviewRef}
@@ -16072,7 +16258,11 @@ export function PlanEditor({
       {!workoutOnly&&!focusedSourceReview&&<OriginalPlanNotes program={program} />}
       <SheetActionFooter anchorPlanViewport={scratch || mode === 'edit'} hidden={catalogNeeded}>
       {saveError && <p className="offline-banner" role="alert">{saveError}</p>}
-      {scratchReadiness && <p className="scratch-readiness" role="status">{scratchReadiness}</p>}
+      {readiness && <p className="scratch-readiness" role="status">{emptyDays.length&&editWeek?<button type="button" className="text-button" onClick={()=>{
+        const id=emptyDays[0].id;
+        setCollapsedDayIds(old=>old.filter(key=>key!==id));
+        requestAnimationFrame(()=>focusFirstExercise(id));
+      }}>{readiness}</button>:readiness}</p>}
       {openDurationReview && <p role="status">Set the duration for {exerciseName(openDurationReview)} in Edit prescription, or choose a rep-based exercise.</p>}
       {importReview && pendingSourceReviews > 0 && <button type="button" className="button quiet import-review-remaining" onClick={revealImportReview}>{sourceDecisionSummary} · REVIEW</button>}
       <Button
@@ -16211,7 +16401,7 @@ function ExpertLab({ state, close, initialCount = 0, onSaved }) {
       <main className="screen detail-screen expert-correction-screen">
         <header className="detail-header">
           <button aria-label="Back to review" onClick={() => setEditing(false)}>
-            ‹
+            <NavigationChevron direction="left" />
           </button>
           <strong>Corrected plan</strong>
           <span />
@@ -16233,7 +16423,7 @@ function ExpertLab({ state, close, initialCount = 0, onSaved }) {
     <main className="screen detail-screen expert-lab-screen">
       <header className="detail-header">
         <button aria-label="Close Expert Lab" onClick={close}>
-          ‹
+          <NavigationChevron direction="left" />
         </button>
         <strong>AI Training Lab</strong>
         <span>{savedCount}</span>
@@ -16389,7 +16579,7 @@ function ExpertLab({ state, close, initialCount = 0, onSaved }) {
                       : "Optional · change exercises, sets or reps."}
                   </small>
                 </span>
-                <i>{corrected ? "✓" : "›"}</i>
+                <i>{corrected ? "✓" : <NavigationChevron />}</i>
               </button>
               {error && <p className="offline-banner">{error}</p>}
               <Button
@@ -16522,7 +16712,7 @@ export function ImportPlan({
     setBusy(false);
     setError("Import cancelled. Your notes are still here.");
   };
-  const apply = (program) => {
+  const apply = async (program) => {
     if (importApplyingRef.current) return;
     if (state.activeWorkout || state.activeOptionalSession) {
       setError('Finish or discard your active workout before replacing your plan.');
@@ -16530,8 +16720,8 @@ export function ImportPlan({
     }
     if (
       !initial &&
-      !confirm(
-        "Replace the current program with this imported plan? Workout history will remain.",
+      !await confirmEdit(
+        "Replace your current program with this imported plan? Workout history will remain.","Replace","Keep current plan",
       )
     )
       return;
@@ -16725,22 +16915,16 @@ export function RestTrainingSheet({ date, state, update, close, setPage, setDeta
       aria-labelledby="rest-training-title"
       onClick={(event) => event.stopPropagation()}
     >
-      {onBack ? <SheetHeader title={mode === 'cardio' ? 'Light cardio' : 'Mobility / recovery'} onClose={close} onBack={onBack} backLabel="Back to optional activity" /> : <header className="sheet-header-chrome">
+      {mode !== 'menu' ? <SheetHeader
+        title="Optional session"
+        onClose={close} onBack={onBack || (() => setMode('menu'))}
+        backLabel={onBack ? 'Back to optional activity' : 'Back to rest day'}
+      /> : <header className="sheet-header-chrome">
         <SheetHandleSlot/>
         <button className="sheet-close" aria-label="Close" onClick={close}>
           ×
         </button>
       </header>}
-      {mode !== "menu" && !onBack && (
-        <button
-          className="sheet-back text-button"
-          onClick={() => {
-            if (onBack) onBack(); else setMode("menu");
-          }}
-        >
-          ‹ Back
-        </button>
-      )}
       {mode === "menu" && (
         <>
           <Eyebrow>REST DAY</Eyebrow>
@@ -16784,7 +16968,6 @@ export function RestTrainingSheet({ date, state, update, close, setPage, setDeta
       )}
       {mode === "cardio" && (
         <>
-          <Eyebrow>OPTIONAL SESSION</Eyebrow>
           <h2 id="rest-training-title">Light cardio</h2>
           <OptionalActivityEditor kind="Cardio"
             value={{ activity: cardioType, durationSeconds: duration * 60, intensity }}
@@ -16794,7 +16977,6 @@ export function RestTrainingSheet({ date, state, update, close, setPage, setDeta
       )}
       {mode === "mobility" && (
         <>
-          <Eyebrow>OPTIONAL SESSION</Eyebrow>
           <h2 id="rest-training-title">Mobility / recovery</h2>
           <p>
             A short, easy recovery session. It will not modify your strength
@@ -16875,7 +17057,8 @@ function ProfileDetails({ state, update, close }) {
           <span>
             Age range <small>optional</small>
           </span>
-          <select
+          <SettingsSelect
+            className={details.ageRange ? undefined : 'is-unset'}
             value={details.ageRange}
             onChange={(event) =>
               setDetails((current) => ({
@@ -16890,7 +17073,7 @@ function ProfileDetails({ state, update, close }) {
                 <option key={option}>{option}</option>
               ),
             )}
-          </select>
+          </SettingsSelect>
         </label>
         <div className="personal-field profile-sex-field">
           <span id="profile-sex-label">
@@ -17128,29 +17311,51 @@ function ProfileTrainingSetting({ state, update, close, setting, focus }) {
     </main>
   );
 }
-function EditPlan({ state, update, close, reviewExerciseIds = [], fullscreen = false, onExpand }) {
+export function EditPlan({ state, update, close, reviewExerciseIds = [], fullscreen = false, onExpand, onStartBlock }) {
   const screenRef = useRef(null);
+  const [saveError, setSaveError] = useState('');
+  const blocked = Boolean(state.activeWorkout || state.activeOptionalSession);
+  const source = useMemo(() => ({ ...state.program, days: weeklyWorkoutSlots(state.program) }), [state.program]);
   const sourceReview = useMemo(()=>combinedPrescriptionReview(state.program,reviewExerciseIds),[state.program,reviewExerciseIds.join('|')]);
   const dirtyRef = useRef(false);
   const reportDirty = useCallback(value=>{dirtyRef.current=value;},[]);
-  const canLeave = () => {
-    if (!dirtyRef.current) return true;
-    if (!window.confirm('Discard unsaved plan changes?')) return false;
-    dirtyRef.current = false;
-    return true;
+  const back = async (afterDiscard) => {
+    if(dirtyRef.current&&!await confirmEdit('Changes to this plan haven’t been saved.','Discard','Keep editing'))return;
+    if(!screenRef.current?.isConnected)return;
+    dirtyRef.current=false;
+    if(typeof afterDiscard==='function'){
+      flushSync(()=>close());
+      afterDiscard();
+    }else close();
   };
-  const back = () => {if(canLeave())close();};
   useEffect(()=>{
     const screen=screenRef.current;
-    const guard=event=>{if(!canLeave())event.preventDefault();};
+    const guard=event=>{if(dirtyRef.current){event.preventDefault();void back(event.detail?.afterDiscard);}};
     screen?.addEventListener('rook:before-sheet-close',guard);
     return()=>screen?.removeEventListener('rook:before-sheet-close',guard);
   },[]);
   useLayoutEffect(() => {
     if (fullscreen) focusNavigationTarget(screenRef.current?.querySelector('.detail-header-back'));
   }, [fullscreen]);
-  const save = (program) => {
+  const save = (draft) => {
+    if (blocked) return;
+    const program = prepareWeeklyEdit(state.program, draft);
+    if (onStartBlock) {
+      // The dismissal guard runs synchronously during a successful save.
+      const hadChanges=dirtyRef.current;
+      dirtyRef.current=false;
+      const error = onStartBlock(program);
+      if (error) {dirtyRef.current=hadChanges;setSaveError(error);}
+      return;
+    }
+    // Use the same structural checks as reload before publishing a new version.
+    const checked = validateProgram(program, null, { preserveSchedule: true });
+    if (!checked.valid) {
+      setSaveError(checked.errors[0]);
+      return;
+    }
     update((current) => {
+      updatePlanAvailability(current.profile, current.program, program);
       current.program = program;
       current.ai = { ...current.ai, lastPlanSource: "manual-edit" };
       return current;
@@ -17161,11 +17366,11 @@ function EditPlan({ state, update, close, reviewExerciseIds = [], fullscreen = f
   return (
     <main ref={screenRef} className="screen detail-screen edit-plan-screen">
       <SheetHeader
-        title="Edit plan"
+        title={onStartBlock ? "Next block" : "Edit plan"}
         onClose={fullscreen ? undefined : back}
-        onBack={fullscreen ? back : undefined}
-        backLabel="Back to Program"
-        trailingAction={!fullscreen && !state.activeWorkout ? (
+        onBack={fullscreen || onStartBlock ? back : undefined}
+        backLabel={onStartBlock ? "Back to block review" : "Back to Program"}
+        trailingAction={!fullscreen && !blocked && !onStartBlock ? (
           <button
             type="button"
             className="edit-plan-expand"
@@ -17179,7 +17384,7 @@ function EditPlan({ state, update, close, reviewExerciseIds = [], fullscreen = f
         ) : undefined}
         closeLabel="Close edit plan"
       />
-      {state.activeWorkout ? (
+      {blocked ? (
         <>
           <Eyebrow>ACTIVE WORKOUT</Eyebrow>
           <h1>Finish your workout first.</h1>
@@ -17190,9 +17395,11 @@ function EditPlan({ state, update, close, reviewExerciseIds = [], fullscreen = f
         </>
       ) : (
         <PlanEditor
-          source={state.program}
+          source={source}
           profile={state.profile}
           mode="edit"
+          copyOverride={onStartBlock ? {eyebrow:"NEXT BLOCK",title:"Edit your plan",body:"Your completed block stays in history.",action:"START NEXT BLOCK"} : null}
+          saveError={saveError}
           onDirtyChange={reportDirty}
           showCancel={!fullscreen}
           exerciseState={state}
@@ -17238,6 +17445,9 @@ function ChangePlanSheet({ state, update, close, setDetail, onPlanAccepted }) {
     <h2 id="change-plan-title">{state.program ? 'Change plan' : 'Create a plan'}</h2>
     <p>{state.program ? 'Your workout history stays saved when you replace the current program.' : 'Add a structured program when you want one. Your workouts and history stay saved.'}</p>
     {blocked && <p className="offline-banner">Finish your active workout before changing plans.</p>}
+    {state.program && <button className="plan-choice" disabled={blocked} onClick={() => setDetail('edit-plan')}>
+      <span><strong>Edit current plan</strong><small>Add, move or remove training days and keep your workouts.</small></span><NavigationChevron/>
+    </button>}
     <button className="plan-choice" disabled={blocked} onClick={() => setDetail('plan-builder')}>
       <span><strong>Build a personalized plan</strong><small>Review your goals, schedule and equipment.</small></span><NavigationChevron/>
     </button>
@@ -17372,11 +17582,12 @@ export function BackupSheet({ state, update, close, onBackupCreated }) {
           <li>Training plan and workout history</li>
           <li>Set logs, progression and notes</li>
           <li>Profile, preferences and settings</li>
+          <li>Coach conversations and memory</li>
           <li>{photoCount ? `${photoCount} private workout ${photoCount === 1 ? "photo" : "photos"}` : "Workout photos"}</li>
         </ul>
       </section>
       <p className="backup-photo-privacy">
-        Your backup file may contain copies of your private workout photos.
+        Your backup file may contain copies of your private workout photos. It also includes Coach conversations and preferences. Store it privately.
       </p>
       {state.dataSafety?.lastBackupCreatedAt && (
         <p className="backup-last-created">
@@ -17533,6 +17744,7 @@ function LogoutConfirmSheet({ close, backUpFirst, logOut }) {
     setError("");
     try {
       await deleteLocalState({ clearPhotos: clearAllWorkoutMedia, clearProfiles: clearAllProfileSlotArchives });
+      revokeAIConsent();
       logOut();
     } catch {
       setError("ROOK couldn’t finish deleting local data. Some data may already have been removed. Try again to finish.");
@@ -17897,7 +18109,7 @@ function TrainingBlockScreen({ state, update, close }) {
   }, [view, block?.id]);
   if (!block) return null;
   if(deloadRequest)return <DeloadWeekChoice state={state} update={update} close={()=>setDeloadRequest(null)} Header={SheetHeader} request={deloadRequest}/>;
-  if (view === "review" || view === "history") return <BlockReviewSheet state={state} update={update} close={close} Header={SheetHeader} blockId={view === "history" ? archivedId : undefined} onBack={()=>setView('overview')}/>;
+  if (view === "review" || view === "history") return <BlockReviewSheet Editor={EditPlan} state={state} update={update} close={close} Header={SheetHeader} blockId={view === "history" ? archivedId : undefined} onBack={()=>setView('overview')}/>;
   const currentWeek = currentTrainingBlockWeek(state);
   const completedWeeks = block.completed ? block.totalWeeks : Math.max(0, block.currentWeek - 1);
   const dateLabel = (value) =>
@@ -18343,7 +18555,7 @@ export function HistoricalWorkoutImportScreen({ state, update, close }) {
   if(step==='setup')return <main ref={screenRef} className="screen detail-screen history-import-screen">
     <SheetHeader title="Import workout history" onBack={()=>setStep('file')} onClose={close}/>
     <Eyebrow>FILE SETUP · NOTHING SAVED</Eyebrow><h1>Check columns & units</h1>
-    {fileSetup.files.length>1&&<label className="history-import-load-choice">File to configure<select value={fileIndex} onChange={event=>setFileIndex(Number(event.target.value))}>{fileSetup.files.map((file,i)=><option key={i} value={i}>{file.name}</option>)}</select></label>}
+    {fileSetup.files.length>1&&<label className="history-import-load-choice">File to configure<SettingsSelect value={fileIndex} onChange={event=>setFileIndex(Number(event.target.value))}>{fileSetup.files.map((file,i)=><option key={i} value={i}>{file.name}</option>)}</SettingsSelect></label>}
     <HistoryImportSetup info={currentFile.info} options={fileOptions} onChange={setFileOptions} sheets={currentFile.sheets} sheetIndex={sheetIndex} sample={currentFile.sample}
       onSheet={async index=>{const job=clientRef.current;setFileSettings(current=>current.map((item,i)=>i===fileIndex?{sheetIndex:index,options:{source}}:item));setStep('parsing');try{const inspected=await request('inspect',{fileIndex,sheetIndex:index,options:{source}},job);if(alive.current&&clientRef.current===job)setFileSetup(current=>({...current,files:current.files.map((file,i)=>i===fileIndex?{...file,...inspected}:file)}));}catch(reason){if(reason.name!=='AbortError'&&alive.current&&clientRef.current===job)setError(reason.message);}finally{if(alive.current&&clientRef.current===job)setStep('setup');}}}/>
     {error&&<p className="backup-status is-error" role="alert">{error}</p>}
@@ -18411,7 +18623,7 @@ export function HistoricalWorkoutImportScreen({ state, update, close }) {
           <AnimatedDetails><summary>Review measurement values (first 20)</summary>{preview.measurements.slice(0,20).map((record,i)=><p key={`${record.id}-${i}`}><strong>{record.localDate}</strong><small>{Object.entries(record.values).filter(([,v])=>v.value!=null).map(([field,v])=>`${field.replaceAll('_',' ')}: ${v.value} ${v.unit||''}`).join(' · ')}</small></p>)}</AnimatedDetails>
           {preview.summary.measurementConflicts>0&&<label className="remember-import-match"><input type="checkbox" checked={keepExistingMeasurements} onChange={event=>setKeepExistingMeasurements(event.target.checked)}/><span><strong>Keep existing body-weight check-ins</strong><small>{preview.summary.measurementConflicts} conflicting source entries will be preserved separately as source data. Local check-ins will not change.</small></span></label>}
         </section>}
-        <AnimatedDetails className="history-import-format"><summary>Source load meanings (optional)</summary>{preview.exerciseMappings.filter(item=>item.needsLoadKind&&!item.ignored).map(item=><label className="history-import-load-choice" key={item.sourceKey}>Source load meaning · {item.sourceName}<select disabled={busy} value={item.loadKind||'unknown'} onChange={e=>resolve({type:'load',loadKind:e.target.value},item.sourceKey,false)}><option value="external">External load</option><option value="added">Added to bodyweight</option><option value="assisted">Assistance amount</option><option value="bodyweight">Recorded bodyweight (not added load)</option><option value="none">Source value is not an external training load</option><option value="unknown">Keep source value · exclude from load/PR metrics</option></select></label>)}</AnimatedDetails>
+        <AnimatedDetails className="history-import-format"><summary>Source load meanings (optional)</summary>{preview.exerciseMappings.filter(item=>item.needsLoadKind&&!item.ignored).map(item=><label className="history-import-load-choice" key={item.sourceKey}>Source load meaning · {item.sourceName}<SettingsSelect disabled={busy} value={item.loadKind||'unknown'} onChange={e=>resolve({type:'load',loadKind:e.target.value},item.sourceKey,false)}><option value="external">External load</option><option value="added">Added to bodyweight</option><option value="assisted">Assistance amount</option><option value="bodyweight">Recorded bodyweight (not added load)</option><option value="none">Source value is not an external training load</option><option value="unknown">Keep source value · exclude from load/PR metrics</option></SettingsSelect></label>)}</AnimatedDetails>
         {(preview.summary.exactDuplicates > 0 || preview.summary.ambiguousDuplicates > 0) && <section className="history-import-review-section history-import-duplicates"><Eyebrow>DUPLICATES</Eyebrow>{preview.summary.exactDuplicates > 0 && <p><strong>{formatCount(preview.summary.exactDuplicates)} already in ROOK</strong><small>Exact duplicates will be skipped.</small></p>}{preview.summary.ambiguousDuplicates > 0 && <><p><strong>{formatCount(preview.summary.ambiguousDuplicates)} possible {preview.summary.ambiguousDuplicates === 1 ? "duplicate" : "duplicates"}</strong><small>Matching session identity, but different data. Existing history is never overwritten.</small></p><div role="radiogroup" aria-label="Possible duplicate action"><button className={ambiguousAction === "skip" ? "is-selected" : ""} onClick={() => setAmbiguousAction("skip")}>KEEP EXISTING</button><button className={ambiguousAction === "import" ? "is-selected" : ""} onClick={() => setAmbiguousAction("import")}>IMPORT THIS TOO</button></div></>}</section>}
         {preview.summary.invalidRows > 0 && <section className="history-import-review-section history-import-invalid"><button className="history-import-invalid-toggle" onClick={() => setShowInvalid((value) => !value)}><span><strong>{pluralize(preview.summary.invalidRows, "invalid row")}</strong><small>Import blocked. Correct these rows or column settings; no rows will be silently skipped.</small></span><b>{showInvalid ? "HIDE" : "VIEW"}</b></button>{showInvalid && preview.invalidRows.slice(0, 20).map((item,i) => <p key={`${item.line}-${i}`}>{item.reason}</p>)}</section>}
         {error && <p className="backup-status is-error" role="alert">{error}</p>}
@@ -18590,37 +18802,37 @@ function CustomExercisesScreen({ state, update, close, createOnly = false, initi
         {!editing && !source && automatic.includes('equipment') && <small className="custom-equipment-recognized" role="status">Equipment suggested from the name. Check the remaining details.</small>}
         <label>
           <span>EQUIPMENT</span>
-          <select aria-label="Exercise equipment" value={form.equipment[0]} onChange={(event) => editField("equipment", [event.target.value])}>
+          <SettingsSelect aria-label="Exercise equipment" value={form.equipment[0]} onChange={(event) => editField("equipment", [event.target.value])}>
             <option value="">Select equipment</option>
             {CUSTOM_EXERCISE_EQUIPMENT.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select>
+          </SettingsSelect>
         </label>
         <label>
           <span>PRIMARY TARGET</span>
-          <select aria-label="Primary target muscle" value={form.primaryMuscle} onChange={(event) => editField("primaryMuscle", event.target.value)}>
+          <SettingsSelect aria-label="Primary target muscle" value={form.primaryMuscle} onChange={(event) => editField("primaryMuscle", event.target.value)}>
             <option value="">Select main target</option>
             {CUSTOM_EXERCISE_MUSCLES.map((muscle) => <option key={muscle} value={muscle}>{titleCase(muscle)}</option>)}
-          </select>
+          </SettingsSelect>
         </label>
         <label>
           <span>LOGGING</span>
-          <select aria-label="Exercise logging type" value={form.loggingType} onChange={(event) => editField("loggingType", event.target.value)}>
+          <SettingsSelect aria-label="Exercise logging type" value={form.loggingType} onChange={(event) => editField("loggingType", event.target.value)}>
             <option value="">Select logging type</option>
             {CUSTOM_EXERCISE_LOGGING_TYPES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select>
+          </SettingsSelect>
         </label>
         <label>
           <span>SIDES · OPTIONAL</span>
-          <select aria-label="Exercise side logging mode" value={form.loggingMode} onChange={(event) => editField("loggingMode", event.target.value)}>
+          <SettingsSelect aria-label="Exercise side logging mode" value={form.loggingMode} onChange={(event) => editField("loggingMode", event.target.value)}>
             {CUSTOM_EXERCISE_LOGGING_MODES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select>
+          </SettingsSelect>
           <small>Per side adds left and right reps only when this exercise is logged.</small>
         </label>
         <label>
           <span>MOVEMENT · OPTIONAL</span>
-          <select aria-label="Exercise movement" value={form.pattern} onChange={(event) => editField("pattern", event.target.value)}>
+          <SettingsSelect aria-label="Exercise movement" value={form.pattern} onChange={(event) => editField("pattern", event.target.value)}>
             {CUSTOM_EXERCISE_PATTERNS.map(([id, label]) => <option key={id || "none"} value={id}>{label}</option>)}
-          </select>
+          </SettingsSelect>
         </label>
         <fieldset>
           <legend>SECONDARY MUSCLES · OPTIONAL</legend>
@@ -19274,7 +19486,7 @@ export function Detail({
   useEffect(() => {
     panelRef.current?.scrollTo({ top: 0 });
   }, [detail]);
-  if (detail?.yearReview) return <YearInReview state={state} close={close} initialYear={detail.yearReview.year} />;
+  if (detail?.yearReview) return <Suspense fallback={<main className="screen detail-screen"><SheetHeader title="Year in Review" onClose={close}/><p role="status">Opening your year…</p></main>}><YearInReview state={state} close={close} initialYear={detail.yearReview.year} /></Suspense>;
   if (detail?.freestylePicker) return <FreestyleExercisePicker state={state} update={update} close={close} Header={SheetHeader} Editor={PlanEditor} Modal={ModalLayer} Illustration={ExerciseDetailIllustration} CustomExerciseEditor={CustomExercisesScreen} />;
   if(detail?.deloadWeek)return <DeloadWeekChoice state={state} update={update} close={close} Header={SheetHeader} request={detail.deloadWeek}/>;
   if(detail?.coachWorkoutReuse)return <CoachWorkoutReuseSheet state={state} update={update} reference={detail.coachWorkoutReuse} entryId={detail.coachEntryId} Header={SheetHeader} close={close} setDetail={setDetail} onStarted={()=>{close();setPage('workout');}}/>;
@@ -19317,22 +19529,19 @@ export function Detail({
         {WEEKDAYS.map((day) => {
           const date = weekDate(day);
           const workout = schedule.get(isoDay(date));
-          return (
-            <div className="week-row" key={day}>
-              <small>{day.toUpperCase()}</small>
-              <span>{workout ? workout.name : "Rest"}</span>
-              {workout && (
-                <button
-                  onClick={() => {
-                    update(null,{navigationDate:{day,date:isoDay(date)}});
-                    close();
-                  }}
-                >
-                  View ›
-                </button>
-              )}
-            </div>
-          );
+          if (!workout) return <div key={day} className="week-row is-rest">
+            <small>{day.toUpperCase()}</small><span>Rest</span>
+          </div>;
+          return <ExerciseNavigationButton key={day} className="week-row"
+            aria-label={`View ${day} workout, ${workout.name}`}
+            onClick={() => {
+              update(null,{navigationDate:{day,date:isoDay(date)}});
+              close();
+            }}>
+            <small>{day.toUpperCase()}</small>
+            <strong>{workout.name}</strong>
+            <NavigationChevron />
+          </ExerciseNavigationButton>;
         })}
       </main>
     );
@@ -19466,8 +19675,12 @@ export function Detail({
   if (detail === 'temporary-plan') return <TemporaryPlanSheet state={state} update={update} close={close} Header={SheetHeader}/>;
   if (detail === "training-block")
     return <TrainingBlockScreen state={state} update={update} close={close} />;
+  if (detail?.coachMemory)
+    return <CoachMemorySheet state={state} update={update} close={close} Header={SheetHeader} {...detail.coachMemory}/>;
+  if (detail === "coach-weekly")
+    return <CoachWeekSheet state={state} update={update} close={close} Header={SheetHeader} setDetail={setDetail}/>;
   if (detail === "block-review")
-    return <BlockReviewSheet state={state} update={update} close={close} Header={SheetHeader}/>;
+    return <BlockReviewSheet Editor={EditPlan} state={state} update={update} close={close} Header={SheetHeader}/>;
   if (detail === "plan-history")
     return <PlanHistoryScreen state={state} update={update} close={close} />;
   if (detail === "workout-photos")
@@ -19697,19 +19910,19 @@ export function Detail({
         closeLabel={`Close ${exerciseName(exercise)} details`}
       />
       {showGymFilter && <label className="exercise-history-filter">Gym
-        <select value={selectedGymId || ''} onChange={event => setGymFilter({detail,id:event.target.value})}>
+        <SettingsSelect value={selectedGymId || ''} onChange={event => setGymFilter({detail,id:event.target.value})}>
           <option value="">All gyms</option>
           {state.gymProfiles.map(gym => <option key={gym.id} value={gym.id}>{gym.name}</option>)}
-        </select>
+        </SettingsSelect>
       </label>}
       {showWorkoutFilter && <label className="exercise-history-filter">
         Workout
-        <select value={selectedSlot?.exercise.id || ''} onChange={event => setWorkoutFilter({
+        <SettingsSelect value={selectedSlot?.exercise.id || ''} onChange={event => setWorkoutFilter({
           detail, entryId:event.target.value,
         })}>
           <option value="">All workouts</option>
           {slots.map(slot => <option key={slot.exercise.id} value={slot.exercise.id}>{plannedSlotLabel(slot, slots)}</option>)}
-        </select>
+        </SettingsSelect>
       </label>}
       <div className={`exercise-detail-overview${detailIllustration ? " has-illustration" : ""}`}>
         <div>
@@ -19870,7 +20083,10 @@ function Logging({ state, update, close }) {
   );
   const [notificationNotice, setNotificationNotice] = useState("");
   useEffect(() => {
-    const refresh = () => setNotificationCapability(restNotificationCapability(window));
+    const refresh = () => {setNotificationCapability(restNotificationCapability(window));
+      void refreshRestPermission().then(()=>setNotificationCapability(restNotificationCapability(window)));
+    };
+    refresh();
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
@@ -19964,7 +20180,7 @@ function Logging({ state, update, close }) {
           className={`rest-duration-setting ${p.restTimerEnabled ? "" : "disabled"}`}
         >
           <span>Rest duration</span>
-          <select
+          <SettingsSelect
             aria-label="Rest duration"
             disabled={!p.restTimerEnabled}
             value={p.restTimerSeconds || ""}
@@ -19983,7 +20199,7 @@ function Logging({ state, update, close }) {
                 {formatDuration(seconds)}
               </option>
             ))}
-          </select>
+          </SettingsSelect>
         </label>
         <SettingSwitch
           label="Auto-start after completed set"
@@ -21266,7 +21482,7 @@ function Replace({ exercise, state, update, close }) {
                 setQuery("");
               }}
             >
-              ‹ Compatible options
+              <NavigationChevron direction="left" />Compatible options
             </button>
             <h2 id="replace-title">All available exercises</h2>
             <SearchInput onClear={() => {setQuery(""); setCreatedCustomId(null);}}
@@ -21355,6 +21571,9 @@ function HydratedApp({startup,placements}) {
   const [state, update, persistenceFailed] = useLiftState(startup);
   const personalThemes = usePersonalThemes();
   const accountSync = useAccountSync({ state, update, persistenceFailed });
+  const restDeadline=!accountSync.locked&&state.profile.restTimerEnabled!==false&&state.profile.restTimerNotificationsEnabled===true
+    ?state.activeWorkout?.rest?.endsAt:null;
+  useEffect(()=>{void syncNativeRest(restDeadline);},[restDeadline,state.profile.id]);
   useLayoutEffect(() => {
     personalThemes.setDiscoveryAudience({
       eligible:Boolean(accountSync.enabled && accountSync.linked && !accountSync.locked && state.profile.onboardingComplete),
@@ -21560,7 +21779,7 @@ function HydratedApp({startup,placements}) {
         setDetail={setDetail}
         liveFinish={liveCompletion.current}
         persistenceFailed={persistenceFailed}
-        allowStreakMoment={!detail && !repairPreview}
+        allowStreakMoment={false}
       />
     ) : page === "coach" ? (
       <Coach state={state} update={update} setPage={setPage} setDetail={setDetail} scrollMemory={coachScrollMemory.current} availability={coachAvailability} entryIntent={coachEntry} onEntryHandled={consumeCoachEntry} />
@@ -21663,4 +21882,9 @@ import { setSourceDecisionPending } from './importSourceFidelity.js';
 import { ImportInterpretationOffer } from './ImportInterpretationOffer.jsx';
 import { useSemanticSwipeBack } from './useSemanticSwipeBack.js';
 import { outcomeHaptic } from './interactionFeedback.js';
-import { YearInReview, YearReviewTodayCard, YearReviewProgressEntry } from './YearInReview.jsx';
+import { YearReviewTodayCard } from './YearReviewTodayCard.jsx';
+import { YearReviewProgressEntry } from './YearReviewProgressEntry.jsx';
+import {lazy, Suspense} from 'react';
+const YearInReview=lazy(()=>import('./YearInReview.jsx').then(m=>({default:m.YearInReview})).catch(()=>({
+  default:({close})=><main className="screen detail-screen"><SheetHeader title="Year in Review" onClose={close}/><p role="alert">This review couldn’t load. Check your connection, then reopen ROOK.</p></main>
+})));

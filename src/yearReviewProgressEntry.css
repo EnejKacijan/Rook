@@ -1,5 +1,6 @@
 .year-review-entry { padding-bottom:18px; }
 :root .year-review-entry > .eyebrow { margin:0 0 12px; color:var(--rook-secondary); font-size:.6875rem; }
+.year-review-entry > .eyebrow span { margin-left:8px; letter-spacing:normal; text-transform:none; font-weight:500; }
 .year-review-list {
   container-type:inline-size;
   background:var(--rook-surface);

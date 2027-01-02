@@ -3416,8 +3416,9 @@ ogrevalni set 12kg
     });
     state.program.days[0].weekday = weekday();
     const context = coachContext(state);
+    expect(context.profile).not.toHaveProperty("name");
+    expect(state.profile.name).toBe("Alex");
     expect(context.profile).toMatchObject({
-      name: "Alex",
       ageRange: "30–39",
       sex: "Prefer not to say",
       goal: "General fitness",

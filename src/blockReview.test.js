@@ -18,6 +18,35 @@ export function completedBlockFixture({lowData=false}={}) {
  advanceTrainingBlockAfterWorkout(s,s.workouts.at(-1));s.selectedDate=isoDay();return s;
 }
 describe('Block review evidence',()=>{
+ it('edits next block before starting it and rebuilds all week references without touching history',()=>{
+  const state=completedBlockFixture(),original=structuredClone(state),proposal=proposeNextBlock(state,{repeat:true});
+  const draft=applyNextBlock(state,proposal).state.program;
+  draft.name='Summer';draft.days[0].weekday='Tue';
+  const saved=vi.fn(()=>true);
+  const result=applyNextBlock(state,proposal,{},{editedProgram:draft,persist:saved});
+  expect(result.status).toBe('applied');
+  expect(saved).toHaveBeenCalledOnce();
+  const next=result.state;
+  expect(next.program.trainingBlock.weeks.every(w=>w.workouts[0].weekday==='Tue')).toBe(true);
+  expect(next.program.trainingBlock.name).toBe('Summer');
+  expect(next.profile.availableDays).toEqual(['Tue','Wed','Fri']);
+  expect(next.workouts).toEqual(state.workouts);
+  expect(next.completedTrainingBlocks.at(-1).program.name).toBe(original.program.name);
+  expect(next.planVersions.length).toBe(state.planVersions.length+1);
+  expect(next.program.version).toBe(state.program.version+1);
+  expect(state).toEqual(original);
+ });
+ it('rejects invalid, stale or unsaved edits before publishing a new block',()=>{
+  const state=completedBlockFixture(),proposal=proposeNextBlock(state),draft=applyNextBlock(state,proposal).state.program;
+  const persist=vi.fn(()=>false);
+  expect(applyNextBlock(state,proposal,{},{persist,editedProgram:{...draft,days:[]}}).status).toBe('invalid');
+  expect(persist).not.toHaveBeenCalled();
+  expect(applyNextBlock(state,proposal,{},{persist,editedProgram:draft}).status).toBe('persistence-failed');
+  expect(state.program.trainingBlock.completed).toBe(true);
+  state.program.days[0].name='Different plan';
+  expect(applyNextBlock(state,proposal,{},{persist,editedProgram:draft}).status).toBe('stale');
+  expect(persist).toHaveBeenCalledOnce();
+ });
  it('empty history has no PR highlights',()=>{const s=completedBlockFixture();s.workouts=[];expect(reviewTrainingBlock(s).prs).toBe(0);});
  it('multiple PR types remain one quiet highlight per exercise and session',()=>{const s=completedBlockFixture(),r=reviewTrainingBlock(s);expect(r.prs).toBeGreaterThan(0);expect(r.prs).toBeLessThanOrEqual(s.workouts.reduce((n,w)=>n+w.exercises.length,0));});
  for(const kind of ['reps','weight','held','review'])it(`classifies comparable ${kind} evidence`,()=>{

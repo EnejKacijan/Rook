@@ -14,8 +14,17 @@ export function applyCoachRequestResult(state, identity, result) {
   if (!coachRequestEntry(state, identity)) return state;
   const next = structuredClone(state);
   const entry = coachRequestEntry(next, identity);
-  if (result.requestError) entry.requestError = true;
-  else { entry.reply = result.reply; delete entry.requestError; }
+  if (result.requestError) entry.requestError = result.requestError==='local-only'?'local-only':true;
+  else {
+    // A follow-up owns the new preview. Never leave a second Apply button
+    // behind, even if the user has switched to a different topic.
+    for (const prior of next.conversations) {
+      if (prior===entry)break;
+      if (prior.conversationId===entry.conversationId && prior.reply?.planChange && !prior.actionResult)
+        prior.coachWorkflowStatus='cancelled';
+    }
+    entry.reply = result.reply; delete entry.requestError;
+  }
   delete entry.coachRequestId;
   touchCoachConversation(next, identity.conversationId);
   return next;

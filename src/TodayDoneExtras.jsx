@@ -2,7 +2,7 @@ import React from 'react';
 import { completedWorkoutsForDate } from './completedWorkoutsForDate.js';
 import { importedSessionTimeLabel } from './historicalSetSemantics.js';
 import { isConditioning, optionalActivitySummary } from './optionalActivity.js';
-import { completedSessionMetrics } from './CompletedSessionOverview.jsx';
+import { completedSessionMetrics, loggedSessionExercises, LoggedWorkoutFacts } from './CompletedSessionOverview.jsx';
 import { ExerciseNavigationButton } from './ExerciseNavigationButton.jsx';
 import { NavigationChevron } from './NavigationChevron.jsx';
 import { pluralize } from './domain.js';
@@ -15,9 +15,11 @@ const time = value => new Date(value).getTime() || 0;
 const workoutSource = w => w.planWorkoutOrigin ? 'Extra from plan' : w.savedWorkoutTemplateId ? 'Saved workout' : w.source === 'freestyle' ? 'Freestyle' : w.source === 'repeat' ? 'Repeat' : 'Planned';
 const workoutMeta = w => {
   if (w.source === 'outside-app') return workoutVisibleStatus({workout:w});
-  if (w.historicalImport?.version === 2) return `Imported · ${importedSessionTimeLabel(w)}`;
   const { sets, elapsed } = completedSessionMetrics(w);
-  return [workoutSource(w), elapsed !== 'Not recorded' && elapsed, pluralize(sets, 'set')].filter(Boolean).join(' · ');
+  const source = w.historicalImport?.version === 2
+    ? ['Imported', importedSessionTimeLabel(w)]
+    : [workoutSource(w), elapsed !== 'Not recorded' && elapsed];
+  return [...source, pluralize(loggedSessionExercises(w).length, 'exercise'), pluralize(sets, 'set')].filter(Boolean).join(' · ');
 };
 const activityName = a => `${a.activity || a.kind}${isConditioning(a) && a.format === 'intervals' ? ' intervals' : ''}`;
 const activityMeta = activity => `${activity.kind} · ${optionalActivitySummary(activity)}`;
@@ -38,7 +40,10 @@ export function TodayDoneExtras({ state, date, viewingToday, representedWorkoutI
       {items.map(item => item.workout
         ? <ExerciseNavigationButton key={item.key} className="today-done-extra" data-workout-id={item.workout.id} onClick={() => setDetail({ completedWorkout: item.workout.id })}>
             <span className="today-done-extra-mark" aria-hidden="true" />
-            <span className="today-done-extra-text"><strong>{item.workout.name || 'Workout'}</strong><small>{workoutMeta(item.workout)}</small></span>
+            <span className="today-done-extra-text">
+              <strong>{item.workout.name || 'Workout'}</strong><small>{workoutMeta(item.workout)}</small>
+              <LoggedWorkoutFacts workout={item.workout} showImages={state.profile.showExerciseImages !== false} imagesOnly />
+            </span>
             <NavigationChevron />
           </ExerciseNavigationButton>
         : <ExerciseNavigationButton key={item.key} className="today-done-extra" data-activity-id={item.activity.id} onClick={() => setDetail({ optionalActivity: item.activity.id })}>

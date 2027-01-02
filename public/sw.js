@@ -1,5 +1,5 @@
 const CACHE = 'rook-v14';
-const APP_SHELL = ['/manifest.webmanifest', '/icon.svg'];
+const APP_SHELL = ['/manifest.webmanifest', '/icon.svg', '/privacy.html', '/support.html'];
 
 // Entry assets referenced by index.html. iOS launch images are read by the
 // system only when the app is added to the Home Screen, so they are never
@@ -44,6 +44,10 @@ self.addEventListener('fetch', event => {
     return;
   }
 
+  if (request.mode === 'navigate' && ['/privacy.html','/support.html'].includes(url.pathname)) {
+    event.respondWith(fetch(request).catch(()=>caches.match(url.pathname)));
+    return;
+  }
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)

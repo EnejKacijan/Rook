@@ -44,7 +44,7 @@
 :root .optional-session-screen .optional-session-header > button { min-width: 44px; min-height: 44px; }
 :root .optional-session-cancel-confirm button { min-width: 44px; min-height: 44px; height: auto; }
 .optional-session-cancel-confirm > div { flex-wrap: wrap; }
-.rest-training-sheet > .sheet-back { min-height: 44px; min-width: 44px; }
+.rest-training-sheet .optional-parameters { margin-top: 16px; }
 .optional-parameters { display: grid; gap: 12px; }
 .conditioning-sheet .optional-parameters { animation: optional-parameters-in var(--rook-motion-state, 200ms) var(--rook-ease-standard, cubic-bezier(.2,0,0,1)); }
 @keyframes optional-parameters-in { from { opacity: .45; } to { opacity: 1; } }

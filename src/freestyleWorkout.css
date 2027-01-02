@@ -7,6 +7,17 @@
    before Up next at 31px, without changing rows or other section boundaries. */
 .freestyle-entry:has(> .today-completed-workouts) + .rest-up-next { margin-top: 16px; }
 .today-completed-workouts .list-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.today-completed-workouts .list-row > .logged-workout-copy {
+  display: grid; flex: 1; gap: 4px; white-space: normal; color: var(--rook-text);
+}
+.today-completed-workouts .logged-workout-copy small { margin: 0; }
+.today-completed-workouts.before-plan {
+  background: var(--rook-surface); border: 1px solid var(--rook-border);
+  border-radius: 18px; padding: 16px 16px 0;
+}
+.today-completed-workouts.before-plan .list-row strong { font-size: 1.375rem; line-height: 1.2; }
+.today-completed-workouts.before-plan > .eyebrow { color: var(--rook-accent-text); }
+.today-hero .planned-workout-label { margin-top: 28px; }
 .freestyle-entry > .button { width: 100%; min-height: 48px; text-transform: none; letter-spacing: 0; }
 .freestyle-entry > small { display: block; margin-top: 8px; color: var(--rook-secondary); font-size: 13px; line-height: 1.5; }
 .freestyle-entry .list-row small, .freestyle-picker .list-row small { display: block; margin-top: 4px; color: var(--rook-secondary); font-size: 13px; font-weight: 400; }

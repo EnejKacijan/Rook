@@ -132,13 +132,19 @@ describe("context-aware Coach home", () => {
     };
     expect(coachContextSummary(state)).toEqual({
       primary: "Upper today · 5 exercises",
-      secondary: "Your current plan and today’s workout are in context.",
+      secondary: "Your active workout is in context.",
     });
     expect(contextualCoachPrompts(state)).toEqual([
       "Explain today’s workout",
-      "Explain my program",
-      "How my plan fits my goals",
     ]);
+  });
+
+  it("counts completed exercises and sets across today's sessions in Coach",()=>{
+    const state=blankState(), completedAt=new Date().toISOString();
+    state.workouts=[{name:'Legs',completedAt,exercises:[{sets:[{completed:true},{completed:false}]},{sets:[{completed:false}]}]}];
+    expect(coachContextSummary(state).primary).toBe('Legs completed today · 1 exercise · 1 set');
+    state.workouts.push({name:'Extra',completedAt,exercises:[{sets:[{completed:true},{completed:true}]}]});
+    expect(coachContextSummary(state).primary).toBe('2 workouts completed today · 2 exercises · 3 sets');
   });
 
   it("uses logged workouts and rest-day state to choose useful context", () => {
@@ -151,13 +157,12 @@ describe("context-aware Coach home", () => {
       },
     ];
     expect(coachContextSummary(state)).toEqual({
-      primary: "Rest day today",
+      primary: "No workouts planned today",
       secondary: "1 workout logged · Recent working weights available",
     });
     expect(contextualCoachPrompts(state)).toEqual([
-      "Explain my program",
       "Review logged progress",
-      "How my plan fits my goals",
+      "Review my last workout",
     ]);
   });
 

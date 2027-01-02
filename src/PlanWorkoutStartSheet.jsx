@@ -1,3 +1,4 @@
+import { SettingsSelect } from './SettingsSelect.jsx';
 import React,{useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {exerciseName,pluralize} from './domain.js';
@@ -19,9 +20,9 @@ export function PlanWorkoutStartSheet({state,reference,snapshot,Modal,Header,clo
     <div className="plan-start-content">
       <h1>Do your planned workout today?</h1>
       <p className="plan-start-description">It will count toward your plan when you finish.</p>
-      {snapshot.options.length>1?<label className="plan-start-field">Choose the scheduled workout<select value={sessionId} onChange={event=>{setSessionId(event.target.value);setDestination('');}}><option value="">Choose a date</option>{snapshot.options.map(item=><option key={item.id} value={item.id}>{item.name} · {item.status==='missed'?'Missed · ':''}{planStartDate(item.date)}</option>)}</select></label>:<div className="plan-start-source"><strong>{option?.name}</strong><span>{option?.status==='missed'?'Missed · ':'Scheduled · '}{option&&planStartDate(option.date)}</span></div>}
+      {snapshot.options.length>1?<label className="plan-start-field">Choose the scheduled workout<SettingsSelect value={sessionId} onChange={event=>{setSessionId(event.target.value);setDestination('');}}><option value="">Choose a date</option>{snapshot.options.map(item=><option key={item.id} value={item.id}>{item.name} · {item.status==='missed'?'Missed · ':''}{planStartDate(item.date)}</option>)}</SettingsSelect></label>:<div className="plan-start-source"><strong>{option?.name}</strong><span>{option?.status==='missed'?'Missed · ':'Scheduled · '}{option&&planStartDate(option.date)}</span></div>}
       {option&&option.originalDate!==option.date&&<p className="plan-start-description">Originally {planStartDate(option.originalDate)}</p>}
-      {option?.destinations.length>0&&<label className="plan-start-field">Move today’s workout to<select aria-label="New date for today’s workout" value={displacedTo} onChange={event=>setDestination(event.target.value)}>{option.destinations.map(date=><option key={date} value={date}>{planStartDate(date)}{date===option.destinations[0]?' · Suggested':''}</option>)}</select></label>}
+      {option?.destinations.length>0&&<label className="plan-start-field">Move today’s workout to<SettingsSelect aria-label="New date for today’s workout" value={displacedTo} onChange={event=>setDestination(event.target.value)}>{option.destinations.map(date=><option key={date} value={date}>{planStartDate(date)}{date===option.destinations[0]?' · Suggested':''}</option>)}</SettingsSelect></label>}
       {review&&<>
         <section className="plan-start-changes" aria-label="Schedule changes"><h2>Schedule changes</h2>{[...review.changes].sort((a,b)=>Number(b.logicalSessionId===sessionId)-Number(a.logicalSessionId===sessionId)).map(change=><div key={change.logicalSessionId}><strong>{change.name}</strong><span>{planStartDate(change.fromDate)} → {planStartDate(change.toDate)}</span></div>)}</section>
         {review.warnings.map(warning=><p key={warning} className="plan-start-description">{warning}</p>)}

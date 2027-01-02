@@ -1,6 +1,7 @@
 import { trainingBlockDefinition } from "./trainingBlocks.js";
 import { transferRemovedMoveAdjustment } from './recoveredWorkout.js';
 import { temporaryScheduleReview } from './flexibleWeek.js';
+import { weeklyWorkoutSlots } from './domain.js';
 
 export const PLAN_HISTORY_SCHEMA_VERSION = 1;
 export const PLAN_HISTORY_RECENT_LIMIT = 40;
@@ -22,6 +23,7 @@ export function planStructure(program) {
     goal: program.goal || null,
     goalAtCreation: program.goalAtCreation ?? null,
     templateId: program.templateId || null,
+    ...(program.weekdaysPinned && { weekdaysPinned: true }),
     splitPreference: program.splitPreference || null,
     trainingStyle: program.trainingStyle || null,
     trainingStructure: program.trainingStructure || null,
@@ -87,15 +89,16 @@ export function diffPlanPrograms(fromProgram, toProgram) {
         changes.push({ kind: "training-block", title: "Deload changed", detail: afterBlock.plannedDeloadWeek ? `Planned for Week ${afterBlock.plannedDeloadWeek}` : "No planned deload" });
     }
   }
-  const beforeDays = new Map(fromProgram.days.map((day) => [day.id, day]));
-  const afterDays = new Map(toProgram.days.map((day) => [day.id, day]));
-  for (const day of fromProgram.days)
+  // Compare calendar slots, including the original plan's midweek rotation.
+  const beforeDays = new Map(weeklyWorkoutSlots(fromProgram).map((day) => [day.id, day]));
+  const afterDays = new Map(weeklyWorkoutSlots(toProgram).map((day) => [day.id, day]));
+  for (const day of beforeDays.values())
     if (!afterDays.has(day.id))
       changes.push({ kind: "workout-removed", workoutId: day.id, title: `Removed ${day.name || day.weekday}`, detail: day.weekday });
-  for (const day of toProgram.days) {
+  for (const day of afterDays.values()) {
     const before = beforeDays.get(day.id);
     if (!before) {
-      changes.push({ kind: "workout-added", workoutId: day.id, title: `Added ${day.name || day.weekday}`, detail: `${day.weekday} · ${(day.exercises || []).length} exercises` });
+      changes.push({ kind: "workout-added", workoutId: day.id, title: `Added ${day.name || day.weekday}`, detail: `${day.weekday} · ${(day.exercises || []).length} ${day.exercises?.length === 1 ? 'exercise' : 'exercises'}` });
       continue;
     }
     if (before.weekday !== day.weekday)

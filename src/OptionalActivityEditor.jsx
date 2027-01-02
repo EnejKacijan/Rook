@@ -1,3 +1,4 @@
+import { SettingsSelect } from './SettingsSelect.jsx';
 import React from 'react';
 import {SegmentedControl} from './SegmentedControl.jsx';
 import { LIGHT_CARDIO_TYPES, LIGHT_CARDIO_INTENSITIES, CONDITIONING_TYPES, CONDITIONING_INTENSITIES, CONDITIONING_FORMATS, INTERVAL_LIMITS, optionalActivityDurationLabel } from './optionalActivity.js';
@@ -24,7 +25,7 @@ export function OptionalActivityEditor({ kind, value, onChange, onSubmit, editin
     decreaseDisabled={number <= min} increaseDisabled={number >= max}
     onDecrease={() => change(Math.max(min, number - step))} onIncrease={() => change(Math.min(max, number + step))}/>;
   return <form id={formId} className="optional-activity-editor" onSubmit={event => { event.preventDefault(); if(!event.currentTarget.checkValidity()){event.currentTarget.reportValidity();return;}if(!submitDisabled)onSubmit(); }}>
-    {cardio && <label className="optional-field"><span className="rook-ui">Type</span><select value={value.activity} onChange={event => onChange({ activity: event.target.value })}>{types.map(option => <option key={option}>{option}</option>)}</select></label>}
+    {cardio && <label className="optional-field"><span className="rook-ui">Type</span><SettingsSelect value={value.activity} onChange={event => onChange({ activity: event.target.value })}>{types.map(option => <option key={option}>{option}</option>)}</SettingsSelect></label>}
     {conditioning && <div className="optional-control-field"><span className="rook-ui">Format</span><OptionalIntensityControl label="Format" options={CONDITIONING_FORMATS} value={value.format === 'intervals' ? 'Intervals' : 'Steady'} onChange={format => onChange({ format: format.toLowerCase() })} /></div>}
     <div className="optional-parameters" key={conditioning?value.format:'duration'}>
     {conditioning && value.format === 'intervals' ? <>
@@ -35,7 +36,7 @@ export function OptionalActivityEditor({ kind, value, onChange, onSubmit, editin
     <StepperRow label="Duration" valueLabel="Activity duration" value={optionalActivityDurationLabel(value.durationSeconds)} editor={!editing?{value:value.durationSeconds/60,min:minimum/60,max:maximum/60,unit:'min',onChange:minutes=>onChange({durationSeconds:minutes*60})}:undefined} decreaseDisabled={value.durationSeconds <= minimum} increaseDisabled={value.durationSeconds >= maximum} onDecrease={()=>adjust(-1)} onIncrease={()=>adjust(1)}/></>}
     {conditioning && editing && value.format === 'intervals' && <StepperRow label="Logged duration" value={optionalActivityDurationLabel(value.durationSeconds)} decreaseDisabled={value.durationSeconds <= 0} onDecrease={()=>adjust(-1)} onIncrease={()=>adjust(1)}/>}
     </div>
-    {cardio && <div className="optional-control-field">{conditioning && <span className="rook-ui">Intensity</span>}<OptionalIntensityControl value={value.intensity} options={conditioning ? CONDITIONING_INTENSITIES : LIGHT_CARDIO_INTENSITIES} onChange={intensity => onChange({ intensity })} /></div>}
+    {cardio && <div className="optional-control-field"><span className="rook-ui">Intensity</span><OptionalIntensityControl value={value.intensity} options={conditioning ? CONDITIONING_INTENSITIES : LIGHT_CARDIO_INTENSITIES} onChange={intensity => onChange({ intensity })} /></div>}
     {error && <p className="offline-banner" role="alert">{error}</p>}
     {showActions && <><button type="submit" disabled={submitDisabled} className="button primary">{editing ? 'SAVE ACTIVITY' : 'START SESSION'}</button>
     {!editing && cardio && <small className="sheet-footnote">Optional · does not complete a planned strength workout.</small>}</>}

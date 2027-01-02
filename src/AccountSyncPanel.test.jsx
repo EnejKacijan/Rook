@@ -14,6 +14,16 @@ const button = label => [...document.querySelectorAll('button')].find(item => it
 const click = async element => { await act(async () => element.click()); };
 afterEach(() => { if (root) act(() => root.unmount()); host?.remove(); root = null; host = null; });
 
+it.each([true,false])('only shows a workout comparison on the unlocked profile (locked=%s)',locked=>{
+  const comparison={device:{count:2,last:'2026-10-10'},cloud:{count:1,last:'2026-10-08'}};
+  render(<AccountSyncPanel Modal={Modal} sync={{state:'needs-attention',comparison,linked:true,locked}}/>);
+  expect(host.textContent.includes('2 workouts · Last 2026-10-10')).toBe(!locked);
+  expect(host.textContent.includes('1 workout · Last 2026-10-08')).toBe(!locked);
+});
+it('does not offer an unconfigured provider',()=>{
+  render(<AccountSyncPanel Modal={Modal} sync={{state:'synced',pendingCount:0,providers:[],linked:false}}/>);
+  expect(host.textContent).not.toContain('Create account with Google');
+});
 describe('account status copy', () => {
   it('keeps identity and status concise, with backup and photo details available from the info button', async () => {
     render(<AccountSyncPanel Modal={Modal} sync={{ state: 'synced', pendingCount: 0, linked: true, email: 'long.account@example.com', lastSuccessAt: '2026-10-11T12:00:00Z' }}/>);

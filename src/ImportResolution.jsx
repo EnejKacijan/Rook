@@ -1,3 +1,4 @@
+import {NavigationChevron} from './NavigationChevron.jsx';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ImportIssue } from './PlanImportIssues.jsx';
 import { importExerciseReviewGroups, needsImportMatch } from './importResolution.js';
@@ -74,7 +75,7 @@ export function ImportResolution({review, program, reviewProgram=program, exclud
   };
   const renderIssue=(group,item)=>item.group==='exclusions'?<div key={item.id}><blockquote>{item.issue.source}</blockquote><p>{item.issue.message}</p><button className="button secondary" aria-pressed={itemResolved(item)} onClick={()=>resolve(group,item,{})}>ACKNOWLEDGE EXCLUSION{itemResolved(item)?' ✓':''}</button></div>:<ImportIssue key={item.id+':'+(revisions[item.id]||0)} focused grouped={Boolean(group.members.length)} issue={item.issue} program={program} fallbackExercise={excludedExercises?.get(item.issue.exerciseId)?.exercise||group.members.find(m=>m.id===item.issue.exerciseId)?.source} resolved={resolved[item.id]} onResolve={value=>resolve(group,item,value)}/>;
   return <section ref={root} className="import-resolution" data-import-step-back="true" aria-label="Resolve imported plan" onKeyDownCapture={event=>{if(event.repeat&&event.target.tagName==='BUTTON'&&['Enter',' '].includes(event.key))event.preventDefault();}}>
-    <header className="detail-header import-decision-header"><button type="button" className="icon-button" aria-label="Back" onClick={back}>‹</button><strong title={current.title}>{current.title}</strong><span aria-hidden="true"/></header>
+    <header className="detail-header import-decision-header"><button type="button" className="icon-button" aria-label="Back" onClick={back}><NavigationChevron direction="left" /></button><strong title={current.title}>{current.title}</strong><span aria-hidden="true"/></header>
     <div ref={scroll} className="import-decision-scroll" data-swipe-back-content>
       <StepProgress step={groups.filter((g,i)=>i<=step&&visitable(g)).length} total={groups.filter(visitable).length} hideSingle />
       {groups.map((group,index)=><div key={group.id} hidden={index!==step} data-active={index===step} data-review-group={group.id} className="import-decision-content">
