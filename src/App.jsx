@@ -58,7 +58,7 @@ import {SavedWorkouts} from './SavedWorkouts.jsx';
 import {createCoachDayContext,coachDayStarter,coachDayLabel,resolveCoachDayContext,coachActionMatchesDay} from './coachDayContext.js';
 import {CoachWorkoutReuseSheet} from './CoachWorkoutReuseSheet.jsx';
 import {CoachPlanCard} from './CoachPlanCard.jsx';
-import {CoachMemorySheet,CoachNudge,CoachWeekSheet} from './CoachReviews.jsx';
+import {CoachMemorySheet,CoachNudge,CoachWeekSheet,CoachSuggestionsPreference} from './CoachReviews.jsx';
 import {applyCoachPlan,currentPlanChange} from './coachPlanChange.js';
 import {markWorkoutActivity,workoutElapsedSeconds,workoutNeedsRecovery,reviewWorkoutTiming} from './workoutTiming.js';
 import {WorkoutRecoverySheet} from './WorkoutRecoverySheet.jsx';
@@ -12467,6 +12467,7 @@ export function Profile({ state, update, setDetail, setPage, onLogout, accountSy
       {area === 'preferences' && <section className="profile-settings-list">
         <fieldset className="profile-training-style"><legend>Training style</legend>{[['plan','Follow a plan'],['own-workouts','Use saved workouts'],['freestyle','Freestyle']].map(([style,label])=><ExerciseNavigationButton key={style} className="list-row" type="button" aria-pressed={preferredStyle===style} onClick={()=>{if(style==='plan'&&!state.program){setDetail('change-plan');return;}update(current=>{current.profile.preferredTrainingStyle=style;return current;});}}><span><strong>{label}</strong>{style==='plan'&&!state.program&&<small>Create or import a plan</small>}</span><span aria-hidden="true">{preferredStyle===style?'✓':''}</span></ExerciseNavigationButton>)}<small className="profile-training-style-note">{preferredStyle==='plan'?'Your current plan guides Today.':preferredStyle==='own-workouts'?`Start from your saved workouts.${state.program?' Your current plan won’t be changed.':''}`:`Start each session from scratch.${state.program?' Your current plan won’t be changed.':''}`}</small></fieldset>
         <ProgressionTipsPreference state={state} update={update} information={<ProfileInformation label="About progression guidance" title="Progression guidance" Modal={ModalLayer} backgroundRef={profileRef}><p>Basic shows quick next steps for each exercise. Off hides workout suggestions. Your logs and Progress stay unchanged.</p></ProfileInformation>}/>
+        <CoachSuggestionsPreference state={state} update={update}/>
         <ExerciseNavigationButton className="list-row" onClick={() => setDetail("logging")}>
           <span>
             <strong>Logging & increments</strong>

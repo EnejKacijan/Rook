@@ -54,6 +54,36 @@ async function mainSettings(){click(host.querySelector('[aria-label="Workout opt
 async function preferences() {act(() => page('profile')); click(host.querySelector('[data-profile-area="preferences"]')); await settle();}
 const mode = label => [...document.querySelectorAll('[aria-label="Progression guidance"] [role="radio"]')].find(node=>node.textContent===label);
 const toggle = () => mode(current.profile.showProgressionTips === false ? 'Basic' : 'Off');
+const coachSwitch=()=>host.querySelector('[role="switch"][aria-label="Coach suggestions"]');
+it('persists Coach suggestions independently from progression guidance and workout data',async()=>{
+  const initial=fixture();delete initial.profile.showCoachSuggestions;
+  const before=structuredClone(initial);
+  mount(initial);await preferences();
+  expect(coachSwitch().checked).toBe(true);
+  click(coachSwitch());
+  expect(coachSwitch().checked).toBe(false);
+  expect(current.profile.showProgressionTips).toBe(true);
+  expect(current.program).toEqual(before.program);
+  expect(current.workouts).toEqual(before.workouts);
+  expect(deserializeState(serializeState(current),{strict:true}).profile.showCoachSuggestions).toBe(false);
+  click(toggle());
+  expect(coachSwitch().checked).toBe(false);
+  click(coachSwitch());
+  expect(coachSwitch().checked).toBe(true);
+  expect(current.profile.showProgressionTips).toBe(false);
+  expect(saveState).toHaveBeenCalledTimes(3);
+});
+it('keeps the previous Coach preference on a failed write and allows retry',async()=>{
+  const s=fixture();s.profile.showCoachSuggestions=false;
+  mount(s);await preferences();
+  saveState.mockReturnValueOnce(false);
+  click(coachSwitch());
+  expect(coachSwitch().checked).toBe(false);
+  expect(host.querySelector('[role="alert"]').textContent).toContain('Couldn’t save Coach suggestions');
+  click(coachSwitch());
+  expect(coachSwitch().checked).toBe(true);
+  expect(host.textContent).not.toContain('Couldn’t save Coach suggestions');
+});
 
 it.each([true, undefined])('retains advice for new and legacy profiles (flag %s)', flag => {
   const initial = fixture(); if (flag === undefined) delete initial.profile.showProgressionTips;

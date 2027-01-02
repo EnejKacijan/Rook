@@ -7,7 +7,7 @@ import { applyNextBlock, nextBlockReplacementChoices, proposeNextBlock, reviewTr
 import { BlockReviewSummary, BlockOutcomes } from './BlockReviewSummary.jsx';
 import { SearchInput } from './SearchInput.jsx';
 import { useSheetBack } from './useSheetBack.js';
-import { blockAdvice, blockChoices } from './coachReview.js';
+import { blockAdvice, blockChoices, coachSuggestionsEnabled } from './coachReview.js';
 import './blockReview.css';
 import {previewNextCoachBlock,startNextCoachBlock} from './coachPlanChange.js';
 import {PlanWeek} from './CoachPlanCard.jsx';
@@ -34,7 +34,7 @@ export function BlockReviewSheet({state,update,close,Header,Editor,blockId,onBac
   },[step,error,editing]);
   if(!review)return null;
   const unit=state.profile.units==='lb'?'lb':'kg',load=value=>`${displayWeight(value,unit)} ${unit}`;
-  const advice=blockAdvice(review);
+  const advice=coachSuggestionsEnabled(state.profile)?blockAdvice(review):null;
   const prepare=(repeat,mode=null)=>{
     setPersistenceFailed(false);
     const result=proposeNextBlock(state,{repeat});if(result.status!=='ready'){setError(result.error);return;}
@@ -67,7 +67,7 @@ export function BlockReviewSheet({state,update,close,Header,Editor,blockId,onBac
     {step==='summary' && <BlockReviewSummary review={review} block={block} units={state.profile.units} historical={historical} onOutcomes={()=>setStep('exercises')}
       next={<>{!historical && <section className="block-review-next" aria-labelledby="block-next-title">
         <p className="eyebrow">WHAT’S NEXT</p><h2 id="block-next-title">Plan your next block</h2>
-        {block.completed&&<div className="coach-block-advice">
+        {block.completed&&advice&&<div className="coach-block-advice">
           <p className="eyebrow">COACH SUGGESTS</p><strong>{advice.title}</strong>
           <p>{advice.text}</p>
           <button className="text-button" onClick={()=>prepare(advice.mode==='repeat',advice.mode)}>REVIEW COACH PLAN</button>
@@ -93,7 +93,7 @@ export function BlockReviewSheet({state,update,close,Header,Editor,blockId,onBac
       <button className="button quiet block-review-close" onClick={close}>{historical?'CLOSE':'NOT NOW'}</button></>}/>}
     {step==='exercises' && <BlockOutcomes review={review} units={state.profile.units}/>}
     {step==='next' && proposal && <>
-      {proposal.coachMode&&<div className="coach-block-advice"><p className="eyebrow">COACH SUGGESTS</p><strong>{advice.title}</strong><p>{advice.text}</p></div>}
+      {proposal.coachMode&&advice&&<div className="coach-block-advice"><p className="eyebrow">COACH SUGGESTS</p><strong>{advice.title}</strong><p>{advice.text}</p></div>}
       <p className="review-scope">Weekly plan · {proposal.repeat?'Repeat block':'Next block'}</p><h1>{review.name}</h1><p>{proposal.totalWeeks} weeks{proposal.plannedDeloadWeek?` · Deload Week ${proposal.plannedDeloadWeek}`:''}</p>
       <div className="block-next-content"><h2 className="eyebrow">{proposal.changes.length?'REVIEW CHANGES':'KEEPING THE STRUCTURE'}</h2>
       {!proposal.changes.length && <p>Keep your current exercises and targets.</p>}

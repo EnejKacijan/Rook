@@ -58,6 +58,23 @@ describe('Coach memory',()=>{
   });
 });
 describe('Weekly coach',()=>{
+  it('hides unsolicited suggestions across reloads while retaining weekly review, memory and dismissals',()=>{
+    const s=shortState();
+    const card=coachNudge(s);
+    expect(card.streak).toBe(3);
+    s.coachMemory={limits:{Fri:35}};
+    s.profile.showCoachSuggestions=false;
+    const loaded=deserializeState(serializeState(s),{strict:true});
+    expect(coachNudge(loaded)).toBeNull();
+    expect(weeklyReview(loaded).adjustment.changes.length).toBeGreaterThan(0);
+    expect(loaded.coachMemory).toEqual(s.coachMemory);
+    loaded.profile.showCoachSuggestions=true;
+    expect(coachNudge(loaded).key).toBe(card.key);
+    loaded.coachDismissed=card.key;
+    loaded.profile.showCoachSuggestions=false;
+    loaded.profile.showCoachSuggestions=true;
+    expect(coachNudge(loaded)).toBeNull();
+  });
   it('uses the last complete Mon–Sun including the last two weeks of December',()=>{
     const s=shortState();
     const w=s.workouts[0];

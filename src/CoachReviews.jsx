@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react';
 import { WEEKDAYS, exerciseCatalog, isExerciseGloballyBlocked, saveState, searchExercises } from './domain.js';
 import { TRAINING_EMPHASIS_PRIORITIES } from './prioritySelection.js';
 import { mergeCoachMemory, readCoachMemory } from './coachMemory.js';
-import { applyWeeklyReview, coachNudge, weeklyReview } from './coachReview.js';
+import { SettingSwitch } from './SettingSwitch.jsx';
+import { useDurableAction } from './useDurableAction.js';
+import { applyWeeklyReview, coachNudge, coachSuggestionsEnabled, weeklyReview } from './coachReview.js';
 import { SESSION_FEEDBACK } from './sessionFeedback.js';
 import { PlanComparison } from './CoachPlanCard.jsx';
 import { SearchInput } from './SearchInput.jsx';
@@ -80,6 +82,25 @@ export function CoachMemorySheet({state,update,close,Header,suggestion,entryId})
       <button className="button primary" disabled={!validTime||pendingTime} onClick={save}>SAVE MEMORY</button>
     </SheetActionFooter>
   </main>;
+}
+
+export function CoachSuggestionsPreference({state,update}){
+  const {commit}=useDurableAction(state,update);
+  const [error,setError]=useState('');
+  function change(enabled){
+    setError('');
+    try{
+      commit(current=>coachSuggestionsEnabled(current.profile)===enabled?current:{
+        ...current,profile:{...current.profile,showCoachSuggestions:enabled}
+      });
+    }catch{setError('Couldn’t save Coach suggestions. Try again.');}
+  }
+  return <>
+    <SettingSwitch label="Coach suggestions"
+      help="Show suggestions on Today and at the end of a block. You can always ask Coach or open a weekly check-in."
+      checked={coachSuggestionsEnabled(state.profile)} onChange={change}/>
+    {error&&<p role="alert" className="sheet-footnote">{error}</p>}
+  </>;
 }
 
 export function CoachNudge({state,update,setDetail}){

@@ -52,8 +52,12 @@ function repeatedShortDay(state,{recent,start}){
   }
   return null;
 }
+// Profiles saved before this switch keep the previous behaviour. A manual
+// weekly check-in is always available, independently of proactive cards.
+export const coachSuggestionsEnabled=profile=>profile?.showCoachSuggestions!==false;
+
 export function coachNudge(state,now=new Date()){
-  if(!state.program||state.activeWorkout||state.activeOptionalSession||state.program.trainingBlock?.completed||
+  if(!coachSuggestionsEnabled(state.profile)||!state.program||state.activeWorkout||state.activeOptionalSession||state.program.trainingBlock?.completed||
     state.coachDismissed===[state.program.id,weekKey(now)].join('/'))return null;
   const period=reviewPeriod(state,now);
   const short=repeatedShortDay(state,period);

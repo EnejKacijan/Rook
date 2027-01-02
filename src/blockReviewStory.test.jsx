@@ -1,4 +1,5 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { BlockReviewSheet } from './BlockReviewSheet.jsx';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -32,6 +33,17 @@ function completedBlockFixture({lowData=false}={}) {
  }}
  advanceTrainingBlockAfterWorkout(s,s.workouts.at(-1));s.selectedDate=isoDay();return s;
 }
+it.each([undefined,false,true])('shows automatic block advice according to the Coach switch (%s) and keeps manual options',enabled=>{
+  const state=completedBlockFixture();
+  if(enabled!==undefined)state.profile.showCoachSuggestions=enabled;
+  vi.stubGlobal('ResizeObserver',class {observe(){} disconnect(){}});
+  try{
+    render(<BlockReviewSheet state={state} update={()=>{}} close={()=>{}} Header={()=>null} Editor={()=>null}/>);
+    expect(host.textContent.includes('COACH SUGGESTS')).toBe(enabled!==false);
+    expect(host.textContent.includes('REVIEW COACH PLAN')).toBe(enabled!==false);
+    for(const label of ['EDIT PLAN','REVIEW NEXT BLOCK','REPEAT BLOCK'])expect(host.textContent).toContain(label);
+  }finally{vi.unstubAllGlobals();}
+});
 const row = (id, exerciseId, extra) => ({ id, exerciseId, name: id, status: 'progressed', reason: 'r', comparableSessions: 2, fromWeight: 50, currentWeight: 50, fromReps: 8, currentReps: 8, repGain: 0, ...extra });
 const base = { name: 'Block', totalWeeks: 6, startDate: '2026-10-05', completedAt: '2026-11-13T17:00:00Z', completedSessions: 18, plannedSessions: 18, loggedSets: 10, prescribedSets: 10, progressed: 0, held: 0, review: 0, prs: 0, rows: [] };
 
