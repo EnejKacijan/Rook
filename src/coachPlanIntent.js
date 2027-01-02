@@ -130,3 +130,27 @@ export function remotePlanIntent(action,language) {
   return {sl:language==='Slovenian',split:split==='suggest'||split==='keep'?undefined:split,
     suggest:split==='suggest',custom:split==='custom'?custom:undefined,count:count??undefined,weekdays,excluded,minutes:minutes??undefined,priorities,adapt};
 }
+
+// Distinguish the week being copied from a one-off edit *for* this week.
+export function weekCopyIntent(message,language) {
+  const text=plain(message).replace(/\bweeks\b/g,'week').replace(/\b(?:would|id|i d) like\b/g,'want')
+    .replace(/[^a-z0-9]+/g,' ').trim();
+  const thisWeek=/\b(this (?:training )?week|current week|ta (?:cel )?teden|tem tednu|tega tedna|zdajsnji teden|ta tedn|ta tedenjs\w*|teden ki je pravkar minil)\b/.test(text);
+  const lastWeek=/\b(last week|previous week|(?:prejsnj\w*|pretek\w*|minul\w*|zadnj\w*) (?:teden|tedn\w*))\b/.test(text);
+  if(!thisWeek&&!lastWeek)return null;
+  const plan=/\b(plan\w*|program\w*|razpored\w*|urnik\w*|rutino|routine|schedule|split|weekly workouts|treninge|treningi)\b/.test(text);
+  if(/\b(?:workout|session|trening)\b/.test(text) && !/\b(?:weekly|training|workout) plan\b/.test(text))return null;
+  const whole=/\b(repeat|copy|duplicate|reuse|recreate|ponov\w*|kopir\w*|prekopir\w*|ponavl\w*)\b/.test(text);
+  const compare=/\b(same|like|identical|match\w*|exact\w*|identic\w*|enak\w*|ist[ioaem]\w*|tak\w* (?:kot|ko|kak\w*|k je)|(?:kot|kak|kakor) (?:sem|je|ta|prejsnj\w*)|po vzoru)\b/.test(text);
+  const make=/\b(make|set|turn|use|build|base|from|naj bo|nared\w*|daj|spremen\w*|uporabi|nastavi|zelim|bi rad|hocu|hocem|iz)\b/.test(text);
+  const asTrained=plan && make && /\b(what i did|i (?:actually )?trained|opravil\w*|naredil\w*|naredo|treniral\w*|odtren\w*)\b/.test(text);
+  if(!whole&&!compare&&!make)return null;
+  if(/\b(?:i like|do you like|it looks like|what was|did we|does my|kaksen je|kaksni so|a je|ali je)\b/.test(text))return null;
+  if(!plan && (!whole&&!compare || /\b(workout|session|trening|vajo|exercise|today|danes|tomorrow|jutri|legs|upper|lower|push|pull)\b/.test(text)))return null;
+  if(!whole&&!compare&&!asTrained && !/\b(?:as|from|based on|into|iz|za (?:moj |nov )?(?:tedenski |weekly )?plan|v (?:moj |nov )?(?:tedenski |weekly )?plan)\b/.test(text))return null;
+  if(/\b(only (?:for )?this week|just (?:for )?this week|samo (?:za )?ta teden|za danes|how many|how was|kako je|koliko|kaj sem|what did|did i|did you|is (?:my|this|the)|je (?:moj |ta )?plan|ali je|show|summarize|povej|pokazi|compare|primerjaj|dont|do not|never|ne (?:bi|mi|zelim|kopir\w*|ponov\w*|spremen\w*|nared\w*))\b/.test(text)||planOutOfScope(text))return null;
+  const sl=language==='Slovenian'||/\b(teden|tedn\w*|daj|ponov\w*|enak\w*|trening\w*)\b/.test(text);
+  const logged=/\b(logged|completed|finished|i did|actually did|i trained|opravil\w*|naredil\w*|naredo|treniral\w*|odtren\w*|zabelezen\w*|dejansko|zakljucen\w*)\b/.test(text);
+  const conflict=/\b(except|but|without|instead|ampak|razen|brez|le da|vendar|samo da|only on|samo v|hurt\w*|injur\w*|pain|boli\w*|poskodb\w*|zamenjaj|swap|replace|dodaj|izpusti|remove|exclude)\b/.test(text);
+  return {sl,offset:lastWeek?-7:0,logged,conflict};
+}

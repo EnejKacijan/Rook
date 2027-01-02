@@ -39,3 +39,25 @@ it('keeps a persisted Coach source reference usable when only the display durati
   const loaded=deserializeState(serializeState(s),{strict:true});
   expect(()=>resolveCoachWorkoutReuse(loaded,loaded.conversations[0].reply.action.choices[0].reference)).not.toThrow();
 });
+
+it('allows a hydrated bodyweight set with no weight provenance but rejects a real change',()=>{
+  const state=createReturningUserFixture(2);
+  const day=state.program.days.find(d=>d.exercises.some(e=>e.loadRequirement==='none'||e.loadRequirement==='optional'));
+  const entry=day.exercises.find(e=>e.loadRequirement==='none'||e.loadRequirement==='optional');
+  entry.sets[0].weight=null;
+  delete entry.sets[0].weightProvenance;
+  const reply=coachWorkoutReuseReply(state,'Ponovi moj trening');
+  const reference=reply.action.choices.find(c=>c.reference.dayId===day.id).reference;
+  const loaded=deserializeState(serializeState(state),{strict:true});
+  const hydrated=loaded.program.days.find(d=>d.id===day.id).exercises.find(e=>e.id===entry.id);
+  expect(hydrated.sets[0].weightProvenance).toBeNull();
+  expect(resolveCoachWorkoutReuse(loaded,reference).name).toBe(day.workoutName||day.name);
+  const legacy=JSON.parse(reference.signature);
+  legacy[2].exercises.find(e=>e.id===entry.id).sets[0].weightProvenance=null;
+  expect(()=>resolveCoachWorkoutReuse(loaded,{...reference,signature:JSON.stringify(legacy)})).not.toThrow();
+  hydrated.sets[0].weight=7;
+  expect(()=>resolveCoachWorkoutReuse(loaded,reference)).toThrow(/changed/);
+  hydrated.sets[0].weight=null;
+  hydrated.sets[0].reps=49;
+  expect(()=>resolveCoachWorkoutReuse(loaded,reference)).toThrow(/changed/);
+});

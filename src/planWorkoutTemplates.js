@@ -4,8 +4,19 @@ import {instantiateTemplate,templateUseIssues,templateDraft} from './savedWorkou
 import {reusableExerciseDefinition} from './workoutTemplateSchema.js';
 
 const changed='Your plan changed. Go back and reopen this workout.';
-const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
+const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value)
+  // Hydration adds explicit null provenance to unweighted sets. It must not
+  // invalidate an otherwise identical review from the previous session.
+  .filter(key=>key!=='weightProvenance'||value[key]!==null)
+  .sort().map(key=>[key,canonical(value[key])])):value;
 const signature=(program,day)=>{const {estimatedMinutes,...prescription}=day;return JSON.stringify(canonical([program.id,program.version??null,{...prescription,exercises:day.exercises.map(e=>({...e,loggingMode:e.loggingMode||'normal'}))}]));};
+function matchesSignature(program,day,saved){
+  const current=signature(program,day);
+  if(current===saved)return true;
+  if(typeof saved!=='string'||!saved.includes('"weightProvenance":null'))return false;
+  try{return current===JSON.stringify(canonical(JSON.parse(saved)));}
+  catch{return false;}
+}
 const workoutName=day=>day.workoutName||day.name||'Workout';
 
 // A live library projection, never persisted as another saved-workout record.
@@ -22,7 +33,7 @@ export function planWorkoutChoices(state) {
 
 export function resolvePlanWorkout(state,reference) {
   const program=state.program,day=program?.days?.find(item=>item.id===reference?.dayId);
-  if(!state.profile.onboardingComplete||!program||!day||state.profile.id!==reference.profileId||program.id!==reference.programId||signature(program,day)!==reference.signature)throw Error(changed);
+  if(!state.profile.onboardingComplete||!program||!day||state.profile.id!==reference.profileId||program.id!==reference.programId||!matchesSignature(program,day,reference.signature))throw Error(changed);
   const draft=templateDraft({reusableStructure:{name:workoutName(day),exercises:day.exercises.map(e=>reusableExerciseDefinition(e,{prescribed:true}))}},state);
   if(!draft.exercises.length)throw Error('This workout has no exercises. Edit your plan first.');
   return {day,draft};

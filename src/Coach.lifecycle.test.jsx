@@ -184,3 +184,66 @@ it('direct Apply uses the same restored draft shown in the Coach summary',()=>{
   expect(current.todayAdaptation.exerciseIds).toEqual([row.exerciseId]);
   expect(current.todayAdaptation.prescriptionTargets[0].sets).toBe(4);
 });
+
+it('isolates a burst of keystrokes from a large saved profile until typing pauses',()=>{
+  const state=createReturningUserFixture(24);
+  state.activeCoachConversationId='current';
+  state.coachDraft='';
+  state.conversations=Array.from({length:24},(_,i)=>({id:'msg-'+i,conversationId:'current',createdAt:Date.now(),user:'Schedule '+i,reply:{text:'Some training context.'}}));
+  mount(state);
+  const original=current, text='Želim isti weekly plan. 🏋️';
+  let changes=0,previous=current;
+  for(let i=1;i<=text.length;i++){
+    type(text.slice(0,i));
+    if(previous!==current)changes++;
+    previous=current;
+  }
+  expect(host.querySelector('textarea').value).toBe(text);
+  expect(changes).toBe(0);
+  expect(current).toBe(original);
+  act(()=>vi.advanceTimersByTime(900));
+  expect(current.coachDraft).toBe(text);
+  expect(current.workouts).toEqual(original.workouts);
+});
+
+it('flushes a draft on backgrounding and cancels its pending timer',()=>{
+  mount(fixture());
+  type('Sredi stavka');
+  act(()=>window.dispatchEvent(new Event('pagehide')));
+  const saved=current;
+  expect(current.coachDraft).toBe('Sredi stavka');
+  act(()=>vi.advanceTimersByTime(900));
+  expect(current).toBe(saved);
+});
+it('does not bring an old draft back after starting another chat',()=>{
+  mount(fixture());type('To discard');
+  click('New chat');click('Start new chat');
+  act(()=>vi.advanceTimersByTime(900));
+  expect(current.coachDraft).toBe('');
+  expect(host.querySelector('textarea').value).toBe('');
+});
+it('sends the latest keystroke immediately and keeps typing during the reply independent',async()=>{
+  const state=fixture();state.coachDraft='';mount(state);
+  let resolve;AIService.coach.mockImplementationOnce(()=>new Promise(done=>{resolve=done;}));
+  type('Napiši mi plan');click('Send message');
+  expect(AIService.coach.mock.calls[0][1]).toBe('Napiši mi plan');
+  expect(host.querySelector('textarea').value).toBe('');
+  type('Moje naslednje vprašanje');
+  await act(async()=>resolve({text:'OK'}));
+  expect(host.querySelector('textarea').value).toBe('Moje naslednje vprašanje');
+  act(()=>vi.advanceTimersByTime(900));
+  expect(current.coachDraft).toBe('Moje naslednje vprašanje');
+  expect(current.conversations.at(-1).user).toBe('Napiši mi plan');
+});
+it('keeps unsent text when saving fails and avoids accidental sends while composing',()=>{
+  mount(fixture());type('Še pišem');
+  for(const options of [{isComposing:true},{shiftKey:true}]){
+    act(()=>host.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,...options})));
+  }
+  expect(AIService.coach).not.toHaveBeenCalled();
+  saveState.mockReturnValue(false);click('Send message');
+  expect(host.querySelector('textarea').value).toBe('Še pišem');
+  act(()=>vi.advanceTimersByTime(900));
+  expect(current.coachDraft).toBe('Še pišem');
+  expect(AIService.coach).not.toHaveBeenCalled();
+});

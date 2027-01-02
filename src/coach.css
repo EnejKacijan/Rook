@@ -256,6 +256,8 @@ body:has(.app-content > .coach-screen) { position: fixed; inset: 0; }
 .coach-day-context>button{flex:0 0 44px;width:44px;height:44px;background:transparent;border:0;color:var(--rook-secondary);font-size:22px}
 .today-actions-sheet>.today-ask-coach{margin-top:12px;border-bottom:0}
 .today-ask-coach strong{font-size:inherit;font-weight:600}
+.coach-reuse-choices > .list-row { border-bottom:0; }
+.coach-reuse-choices > .list-row + .list-row { border-top:1px solid var(--rook-border); }
 .coach-reuse-choices .list-row small{display:block;color:var(--rook-secondary);font-size:13px;margin-top:4px}
 .coach-reuse-sheet .saved-workout-preview{flex:1}
 .coach-reuse-sheet .saved-template-exercises details{margin-top:6px}
@@ -263,3 +265,7 @@ body:has(.app-content > .coach-screen) { position: fixed; inset: 0; }
 .coach-reuse-sheet .coach-reuse-set-targets{list-style:none;margin:0;padding:0;font-size:14px;color:var(--rook-secondary)}
 .coach-reuse-sheet .coach-reuse-set-targets>li{padding:4px 0;border:0}
 .coach-reuse-sheet .sheet-action-footer .plan-template-note{font-size:13px;color:var(--rook-secondary);text-align:center;margin:0 0 10px}
+
+@supports (field-sizing: content) {
+  .coach-screen .coach-input textarea { field-sizing: content; height: auto; overflow-y: auto; }
+}

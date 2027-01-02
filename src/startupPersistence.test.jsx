@@ -58,14 +58,17 @@ it('dev StrictMode does not consume a transient failed read through a cancelled 
 });
 it('holds first-run UI behind an account check and only accepts explicit fresh start after verified empty cloud',async()=>{
  const mounted=vi.fn(),host=document.createElement('div');document.body.append(host);root=createRoot(host);
- const load=vi.fn(({allowStartFresh=false}={})=>allowStartFresh
+ const choice={uid:'guest',matches:()=>true};
+ const load=vi.fn(({guestChoice}={})=>guestChoice===choice
    ? Promise.resolve({status:'empty',firstRunVerified:true})
-   : Promise.resolve({status:'account-recovery',code:'unverified-anonymous-first-run',allowStartFresh:true,verifiedEmpty:true}));
+   : Promise.resolve({status:'guest-setup',guestChoice:choice,verifiedEmpty:true}));
  await act(async()=>root.render(<StartupBoundary load={load}>{()=>{mounted();return <p>First-run setup</p>;}}</StartupBoundary>));
  expect(mounted).not.toHaveBeenCalled();
  expect(document.body.textContent).not.toContain('First-run setup');
- expect(document.body.textContent).toContain('We couldn’t check your training data');
- await act(async()=>document.querySelector('button.button.secondary').click());
- expect(load).toHaveBeenLastCalledWith({allowStartFresh:true});
+ expect(document.body.textContent).toContain('CONTINUE AS GUEST');
+ expect(document.body.textContent).not.toContain('TRY AGAIN');
+ expect(document.querySelector('[role=alert]')).toBeNull();
+ await act(async()=>document.querySelector('button.button.primary').click());
+ expect(load).toHaveBeenLastCalledWith({guestChoice:choice});
  expect(mounted).toHaveBeenCalledOnce();
 });

@@ -1,6 +1,7 @@
 import { isAdultProfile, privateAIRequest } from './aiPrivacy.js';
 import { aiFetch } from './aiTransport.js';
 import {coachCombineReply,combineRevisionContext} from './coachCombine.js';
+import {weekCopyIntent} from './coachPlanIntent.js';
 import {coachPlanReply,planChangeContext} from './coachPlanChange.js';
 import {memoryRequest,readCoachMemory} from './coachMemory.js';
 import { buildProgram } from './domain.js';
@@ -2067,6 +2068,7 @@ export const AIService = {
       message,
       state.conversations.filter(entry => (entry.conversationId || 'legacy') === state.activeCoachConversationId),
     );
+    if(!combineOptions.selection && weekCopyIntent(message,responseLanguage))return coachPlanReply(state,message,{language:responseLanguage});
     const selectedDay=combineOptions.requestContext?resolveCoachDayContext(state,combineOptions.requestContext):null;
     if(!selectedDay && !combineOptions.selection){
       const localOnly=!!combineOptions.planOnly;
@@ -2079,7 +2081,7 @@ export const AIService = {
       }
       const proposal=coachPlanReply(state,message,{language:responseLanguage,localOnly,lockedIds:combineOptions.lockedIds});
       if(proposal)return proposal;
-      if(localOnly)return {source:'plan-builder',action:null,text:responseLanguage==='Slovenian'
+      if(localOnly)return coachWorkoutReuseReply(state,message,{language:responseLanguage}) || {source:'plan-builder',action:null,text:responseLanguage==='Slovenian'
         ?'Lokalno lahko spremenim tedenski plan. Napiši želeni razpored, recimo PPL za 3 dni, ali me prosi za predlog.'
         :'Local planning supports changes to your weekly plan. Try “Switch to PPL 3 days a week” or “Suggest a new split”.'};
     }

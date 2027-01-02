@@ -50,4 +50,4 @@
   display: flex; justify-content: space-between; align-items: center; min-height: 44px; font-size: 14px;
   color: var(--rook-accent-text); line-height: 1.35;
 }
-.coach-locks { border-bottom: 1px solid var(--rook-border); padding-bottom: 6px; margin-bottom: 12px; }
+.coach-locks { padding-bottom: 6px; margin-bottom: 12px; }

@@ -1,3 +1,4 @@
+import {weekCopyIntent} from './coachPlanIntent.js';
 import {refreshWorkoutWarmup} from './domain.js';
 import {flexibleOccurrencesForDate} from './flexibleWeek.js';
 import {planWorkoutChoices,resolvePlanWorkout} from './planWorkoutTemplates.js';
@@ -20,14 +21,17 @@ export function coachReusableWorkouts(state,requestContext){
   return choices;
 }
 export function coachWorkoutReuseReply(state,message,{requestContext,proposedAction,language='English'}={}){
-  const choices=coachReusableWorkouts(state,requestContext),text=normalize(message);
+  const text=normalize(message);
+  if(weekCopyIntent(message,language)||/\b(?:weekly plan|tedensk\w* plan\w*|training plan|plan treningov)\b/.test(text))return null;
+  const choices=coachReusableWorkouts(state,requestContext);
   if(!proposedAction&&/\b(resume|continue|undo|reopen|accident\p{L}*|pomot\p{L}*|nadalju\p{L}*|odpri|zakljuc\p{L}*)\b/u.test(text))return null;
   const matched=choices.filter(choice=>contains(message,choice.name)||contains(message,choice.name.split(/\s*[—–(]/u)[0]));
-  const own=/\b(same|my|saved|repeat|reuse|exact|isti|isto|enak|enaki|moj|moja|moje|mi|ponov\p{L}*)\b/u.test(text);
-  const modifies=/\b(reduce|shorten|change|fewer|more sets|less sets|skrajs\p{L}*|spremeni|manj setov|vec setov)\b/u.test(text);
+  const own=/\b(same|saved|repeat|reuse|exact|isti|isto|enak|enaki|shranjen\p{L}*|ponov\p{L}*)\b/u.test(text)
+    || matched.length>0&&/\b(my|moj|moja|moje|mi)\b/u.test(text);
+  const modifies=/\b(reduce|shorten|change|fewer|more sets|less sets|skrajs\p{L}*|spremen\p{L}*|manj setov|vec setov|dont|do not|ne ponov\p{L}*)\b/u.test(text);
   const providerReuse=proposedAction?.type==='reuse-existing-workout';
   const providerNamed=proposedAction?.type==='add-today-workout'&&choices.some(choice=>contains(proposedAction.name,choice.name)||contains(proposedAction.name,choice.name.split(/\s*[—–(]/u)[0]));
-  if(!providerReuse&&!providerNamed&&(!own||modifies||!matched.length&&!/\b(workout|trening|plan|predlog\p{L}*)\b/u.test(text)))return null;
+  if(!providerReuse&&!providerNamed&&(!own||modifies||!matched.length&&!/\b(workout|trening|predlog\p{L}*)\b/u.test(text)))return null;
   let selected=matched;
   // Provider references can narrow a review, but cannot supply a prescription.
   if(providerReuse&&!matched.length){const ref=proposedAction.sourceReference;selected=choices.filter(choice=>ref&&choice.reference.kind===ref.kind&&(['dayId','templateId','occurrenceId'].some(key=>ref[key]&&ref[key]===choice.reference[key])));}

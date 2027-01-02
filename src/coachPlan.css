@@ -6,7 +6,7 @@
 .coach-plan-card .coach-plan-options:empty { display: none; }
 .coach-screen .coach-plan-card { margin-top: 0; }
 .coach-plan-week summary .eyebrow { margin: 0; }
-.coach-plan-week { margin-block: 14px; border-bottom: 1px solid var(--rook-border); }
+.coach-plan-week { margin-block: 14px; }
 .coach-plan-week .review-details { margin: 0; border-top: 1px solid var(--rook-border); padding: 0; }
 .coach-plan-week .review-details summary {
   display: flex; align-items: center; gap: 7px;

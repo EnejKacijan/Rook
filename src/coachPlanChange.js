@@ -1,3 +1,4 @@
+import {copyWeek} from './coachWeekCopy.js';
 import { planClauses } from './coachConstraints.js';
 import { buildProgram, buildReplacementProgram, exerciseName, isoDay, PROGRAM_TEMPLATES, validateProgram, WEEKDAYS } from './domain.js';
 import { readCoachMemory } from './coachMemory.js';
@@ -9,7 +10,7 @@ import { persistProgramReplacement } from './planReplacement.js';
 import { nextStartDate, reviewTrainingBlock } from './blockReview.js';
 import { createTrainingBlock } from './trainingBlocks.js';
 import { coachEntries, touchCoachConversation } from './coachConversations.js';
-import { dayIndex, isDayScope, parsePlanIntent, remotePlanIntent, planOutOfScope } from './coachPlanIntent.js';
+import { dayIndex, isDayScope, parsePlanIntent, remotePlanIntent, planOutOfScope, weekCopyIntent } from './coachPlanIntent.js';
 import { planFingerprint } from './planHistory.js';
 
 const ordered = days => WEEKDAYS.filter(day=>days.includes(day));
@@ -30,9 +31,41 @@ export function planChangeContext(state) {
   const {step,split,custom,count,days,excluded,minutes,priorities}=pending;
   return {step,split,custom,count,days,excluded,minutes,priorities};
 }
+function repeatWeekReply(state,intent) {
+  const {sl,logged,offset,conflict}=intent;
+  if(!state.program?.days?.length)return reply(sl?'Najprej ustvari plan v profilu.':'Create a weekly plan in Profile first.');
+  if(state.activeWorkout||state.activeOptionalSession)return reply(sl?'Najprej zaključi aktivni trening, nato lahko spremeniva plan.':'Finish your active workout first, then we can change your plan.');
+  const settings={base:token(state),sl,offset,logged,scope:'repeat-week',priorities:[],excluded:[]};
+  const source=offset===0?(sl?'ta teden':'this week'):(sl?'prejšnji teden':'last week');
+  const help=(text,both=false)=>reply(text,{...settings,step:'week-source',manual:true,both});
+  if(conflict)return help(sl?'Želiš kopijo celotnega tedna ali želiš kak dan spremeniti? Posamezne spremembe lahko pregledaš v urejevalniku.':
+    'Should I copy the full week? You can also adjust individual days in Edit plan.',true);
+  try{
+    const {program}=copyWeek(state,settings);
+    const days=program.days.map(day=>day.weekday);
+    return reply(sl?(logged?'Uporabil sem samo treninge, ki si jih opravil '+source+'. Dnevi brez opravljenega treninga so prosti.':
+      'Tukaj je celoten razpored za '+source+', vključno s prestavljenimi treningi. Preveri dneve in vaje pred potrditvijo.'):
+      (logged?'This uses only workouts you completed '+source+'. Dates without a logged workout become rest days.':
+      'Here’s your full schedule for '+source+', including moved workouts. Check the days and exercises before applying it.'),
+      {...settings,step:'review',days,count:days.length,minutes:state.profile.sessionMinutes,preview:describe(program,state.program)});
+  }catch(error){
+    if(error.message==='empty')return help(sl?(logged?'Za izbrani teden nimam opravljenih treningov. Želiš uporabiti razpored iz koledarja?':'V tem tednu ni načrtovanih treningov. Želiš uporabiti opravljene treninge?'):
+      (logged?'No completed workouts for that week. Use the calendar schedule instead?':'No scheduled workouts for that week. Use completed workouts instead?'));
+    if(error.message==='overlap')return help(sl?'Več treningov je na isti dan. V urejevalniku jih razporedi na različne dni, da bo vsak ostal v planu.':
+      'More than one workout falls on the same day. Use Edit plan to place them on separate days so none are dropped.');
+    if(error.message==='memory')return help(sl?'Ta teden je v nasprotju s shranjenimi omejitvami. Preveri jih v Coach memory ali uredi plan.':
+      'This week conflicts with your saved preferences. Check Coach memory or edit the plan.');
+    return help(sl?'Tega tedna ne morem v celoti prenesti. Preveri vaje in cilje v urejevalniku ali izberi drug vir.':'I can’t copy this week in full. Review the exercises and targets in Edit plan or choose another source.');
+  }
+}
+
 export function coachPlanReply(state,message,{language,localOnly=false,action,lockedIds}={}) {
+  const copy=weekCopyIntent(message,language);
+  if(copy)return repeatWeekReply(state,copy);
   if(isDayScope(message)||action && planOutOfScope(message))return null;
-  const previous=currentPlanChange(state);
+  const pending=currentPlanChange(state);
+  // A copied calendar is not a set of generator preferences.
+  const previous=pending?.scope==='repeat-week'?null:pending;
   const adjusting=Array.isArray(lockedIds)&&['review','locks'].includes(previous?.step);
   const clauses=planClauses(message);
   const followUp=!!previous && (clauses.lockedIds.length||clauses.avoidIds.length) && !clauses.cleaned;
@@ -190,6 +223,7 @@ function suggestionReason(split,sl){
   return reasons[split]?.[sl?1:0]||'';
 }
 function generate(state,request){
+  if(request.scope==='repeat-week')return copyWeek(state,request);
   const {split,custom,count,days,minutes,priorities}=request;
   if(request.scope==='exercises'){
     const gym=defaultGymProfile(state);
@@ -241,11 +275,12 @@ export function applyCoachPlan(state,entryId,persist,defer=false){
   if(!state.program||entry?.id!==entryId||request?.step!=='review'||request.base!==token(state))
     throw Error('Your plan or training data changed. Ask Coach for a fresh plan.');
   const {program,profile}=generate(state,request);
+  if(request.scope==='repeat-week' && program.days.map(d=>d.weekday).join()!==request.days?.join())throw Error('Your training days changed. Ask Coach for a fresh plan.');
   if(JSON.stringify(describe(program,state.program))!==JSON.stringify(request.preview))throw Error('Your preview changed. Ask Coach for a fresh plan.');
   const next=structuredClone(state);
   const block=state.program.trainingBlock;
   if(defer){
-    if(!block?.id||block.completed||request.scope==='exercises')throw Error('Choose a new split during an active block.');
+    if(!block?.id||block.completed||['repeat-week','exercises'].includes(request.scope))throw Error('Choose a new split during an active block.');
     const {preview,base,...settings}=request;
     next.nextCoachBlock={blockId:block.id,planId:state.program.id,settings};
     coachEntries(next).at(-1).actionResult={status:'scheduled',blockId:block.id};

@@ -172,10 +172,10 @@ describe('account startup first-run boundary', () => {
     const h = harness();
     h.client.authApi = { GoogleAuthProvider: class GoogleAuthProvider {}, signInWithPopup: vi.fn(async () => ({ user: { uid: 'linked-google' } })) };
     const pending = await resolveAccountStartup({ status: 'empty' }, h.options);
-    expect(pending).toMatchObject({ status: 'account-recovery', code: 'unverified-anonymous-first-run', allowStartFresh: true });
+    expect(pending).toMatchObject({status:'guest-setup', verifiedEmpty:true, setupAlreadyStarted:false});
     await pending.restoreWithGoogle();
     expect(h.client.authApi.signInWithPopup).toHaveBeenCalledWith(h.client.auth, expect.any(h.client.authApi.GoogleAuthProvider));
-    expect(await resolveAccountStartup({ status: 'empty' }, { ...h.options, allowStartFresh: true })).toMatchObject({ status: 'empty', firstRunVerified: true });
+    expect(await resolveAccountStartup({ status: 'empty' }, { ...h.options, guestChoice: pending.guestChoice })).toMatchObject({ status: 'empty', firstRunVerified: true });
     const newIdentity = harness({ created: true });
     expect(await resolveAccountStartup({ status: 'empty' }, newIdentity.options)).toMatchObject({ status: 'empty', firstRunVerified: true });
   });

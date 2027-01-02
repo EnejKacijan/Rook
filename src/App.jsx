@@ -600,16 +600,16 @@ async function generatePersonalizedProgram(
   await finishPlanProcessing(startedAt, onStage);
   return { program, source: "personalized-template" };
 }
-export async function loadInitialLiftState({ allowStartFresh = false } = {}) {
+export async function loadInitialLiftState({ guestChoice = null } = {}) {
   let result;
-  try { result = await loadInitialLiftStateAttempt({allowStartFresh}); }
+  try { result = await loadInitialLiftStateAttempt({guestChoice}); }
   catch(error) { result = {status:'error',code:'startup-error',stage:'startup-handoff',error}; }
   if (result.status === 'error' || result.status === 'account-recovery') {
     invalidateStartupSession(result.code || 'startup-error', result.stage || (result.status==='account-recovery'?'account':'local-read'));
   }
   return result;
 }
-async function loadInitialLiftStateAttempt({ allowStartFresh = false } = {}) {
+async function loadInitialLiftStateAttempt({ guestChoice = null } = {}) {
   try { await withStorageTransaction(() => recoverInterruptedProfileSwitch()); }
   catch(error) {recordStartupOutcome('profile-switch-recovery-failed');return {status:'error',code:'profile-switch-recovery-failed',error};}
   try { await recoverInterruptedRestore(); }
@@ -618,13 +618,13 @@ async function loadInitialLiftStateAttempt({ allowStartFresh = false } = {}) {
   catch { /* The verified old primary can still open if migration cannot commit. */ }
   const result = readStartupState();
   if (result.status === 'empty' && await hasStoredWorkoutMedia()) {recordStartupOutcome('primary-missing');return { status: 'error', code: 'primary-missing' };}
-  if (result.status === 'empty' || result.status === 'error') return resolveAccountStartup(result, { allowStartFresh });
+  if (result.status === 'empty' || result.status === 'error') return resolveAccountStartup(result, { guestChoice });
   if (result.status !== 'ready') return result;
   // Any additional startup normalization must also fail closed, before autosave.
   try {
     const initial = normalizePlanHistoryState(normalizeCustomExercisesState(normalizeTrainingBlocksState(result.state)));
     if (!initial.profile.onboardingComplete && hasEstablishedData(initial)) {recordStartupOutcome('inconsistent-profile');return { status: 'error', code: 'inconsistent-profile', recovery: localRecoverySummary(globalThis.localStorage,hydrateStoredState) };}
-    return resolveAccountStartup({ ...result, state: initial }, { allowStartFresh });
+    return resolveAccountStartup({ ...result, state: initial }, { guestChoice });
   } catch (error) { return { status: 'error', code:'normalization-error', stage:'normalization', error, recovery:localRecoverySummary(globalThis.localStorage,hydrateStoredState) }; }
 }
 export function useLiftState(startup) {
@@ -10099,9 +10099,123 @@ export function contextualCoachPrompts(state, now = Date.now()) {
   if(combineWorkoutDiscovery(state,key).available)prompts.splice(prompts.indexOf(shorten)+1,0,COMBINE_WORKOUTS_PROMPT);
   return prompts;
 }
+// Typing only renders the composer. Commit one draft after a pause and
+// before leaving, without copying the entire workout history per keystroke.
+function useCoachDraft(state,update) {
+  const draft=useRef({value:state.coachDraft || '',pending:null});
+  const flush=useCallback(()=>{
+    const buffer=draft.current, edit=buffer.pending;
+    if(!edit)return;
+    clearTimeout(buffer.timer);
+    buffer.pending=null;
+    const value=buffer.value;
+    edit.update(current=>{
+      if(current.profile.id!==edit.profileId || current.activeCoachConversationId!==edit.thread ||
+          (current.coachDraft || '')!==edit.before || edit.before===value)return current;
+      current.coachDraft=value;
+      return touchCoachConversation(current,edit.thread,edit.at,{user:true});
+    },{planVersion:false});
+  },[]);
+  const reset=value=>{
+    const buffer=draft.current;
+    clearTimeout(buffer.timer);
+    buffer.pending=null;
+    buffer.value=value;
+    buffer.render?.(value);
+  };
+  const type=value=>{
+    const buffer=draft.current;
+    buffer.value=value;
+    clearTimeout(buffer.timer);
+    buffer.pending={update,thread:state.activeCoachConversationId,profileId:state.profile.id,
+      before:state.coachDraft || '',at:Date.now()};
+    buffer.timer=setTimeout(flush,650);
+  };
+  useLayoutEffect(()=>{
+    const saveNow=()=>{if(draft.current.pending)flushSync(flush);};
+    const hide=()=>{if(document.visibilityState==='hidden')saveNow();};
+    window.addEventListener('pagehide',saveNow);
+    document.addEventListener('visibilitychange',hide);
+    return ()=>{
+      window.removeEventListener('pagehide',saveNow);
+      document.removeEventListener('visibilitychange',hide);
+      flush();
+    };
+  },[flush]);
+  return {draft,reset,type};
+}
+
+function CoachComposer({draft,type,composerRef,canSend,send,connecting,showConnecting,availabilityCopy,
+  dayContext,setDayContext,sending,localPlanning,coachAvailable}) {
+  const [message,setMessage]=useState(()=>draft.current.value);
+  useLayoutEffect(()=>{
+    draft.current.render=setMessage;
+    return ()=>{delete draft.current.render;};
+  },[draft]);
+  useLayoutEffect(()=>{
+    const composer=composerRef.current;
+    if(!composer || globalThis.CSS?.supports?.('field-sizing','content'))return;
+    composer.style.height='0px';
+    const contentHeight=composer.scrollHeight;
+    composer.style.height=Math.min(Math.max(contentHeight,54),124)+'px';
+    composer.style.overflowY=contentHeight>124?'auto':'hidden';
+  },[message,composerRef]);
+  return <form
+        className={`coach-input${canSend ? "" : " is-unavailable"}`}
+        onSubmit={(event) => {
+          event.preventDefault();
+          send(message);
+        }}
+      >
+        {connecting && showConnecting && <div className="coach-connection-status" role="status">
+          <span className="restriction-spinner" aria-hidden="true"/>
+          {availabilityCopy.text}
+        </div>}
+        {dayContext&&<div className="coach-day-context"><span>{coachDayLabel(dayContext.date)} · {dayContext.unresolved?'Schedule needs review':dayContext.workoutName||'Schedule'}</span><button type="button" aria-label={`Remove context for ${coachDayLabel(dayContext.date)}`} onClick={()=>setDayContext(null)}>×</button></div>}
+        <textarea
+          ref={composerRef}
+          rows="1"
+          aria-label="Ask Coach"
+          disabled={!canSend && !connecting}
+          value={message}
+          onChange={(event) => {
+            const draft = event.target.value;
+            setMessage(draft);
+            type(draft);
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              if (!sending && canSend && message.trim()) send(message);
+            }
+          }}
+          placeholder={localPlanning?"Plan changes or preferences…":coachAvailable || connecting ? "Ask about your training…" : availabilityCopy?.placeholder}
+        />
+        <Button
+          type="submit"
+          onMouseDown={(event) => {
+            // Keep the keyboard without cancelling WebKit's touch-generated
+            // click (cancelling pointerdown also suppresses that click).
+            if (event.button === 0 && document.activeElement === composerRef.current)
+              event.preventDefault();
+          }}
+          className={`coach-send ${!canSend ? "is-unavailable" : sending ? "is-sending" : message.trim() ? "is-ready" : "is-empty"}`}
+          disabled={sending || !canSend || !message.trim()}
+          aria-label={sending ? "Sending message" : "Send message"}
+          aria-busy={sending}
+        >
+          <span aria-hidden="true">{sending ? "…" : "↑"}</span>
+        </Button>
+      </form>;
+}
+
 export function Coach({ state, update, setPage, setDetail, scrollMemory, availability = { state: 'ready' }, entryIntent, onEntryHandled }) {
   const personalThemes = usePersonalThemes();
-  const [message, setMessage] = useState(state.coachDraft || "");
+  const {draft,type,reset:setMessage}=useCoachDraft(state,update);
   const [dayContext,setDayContext]=useState(null);
   const [sendingId, setSendingId] = useState(null);
   const sending = Boolean(sendingId && sendingId === state.activeCoachConversationId);
@@ -10188,14 +10302,6 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
     return playPageNavigation(menuOpen ? historyScrollRef.current?.parentElement : contentRef.current, navigation.outgoing, navigation);
   }, [menuOpen, historyId]);
   useLayoutEffect(() => bindCoachViewport(coachRef.current), []);
-  useLayoutEffect(() => {
-    const composer = composerRef.current;
-    if (!composer) return;
-    composer.style.height = "0px";
-    const contentHeight = composer.scrollHeight;
-    composer.style.height = `${Math.min(Math.max(contentHeight, 54), 124)}px`;
-    composer.style.overflowY = contentHeight > 124 ? "auto" : "hidden";
-  }, [message, historyId]);
   const activeId = state.activeCoachConversationId;
   const displayedId = historyId || activeId;
   displayedConversationRef.current = displayedId;
@@ -10372,7 +10478,7 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
     const requestId = uid('coach-request');
     const identity = {profileId:before.profile.id, conversationId, entryId, requestId};
     const next = structuredClone(before);
-    if (!preserveDraft) next.coachDraft = '';
+    next.coachDraft = preserveDraft ? draft.current.value : '';
     if (retryEntry) {
       const entry = next.conversations.find(item => item.id === entryId);
       if (!entry || entry.conversationId !== conversationId || entry.reply
@@ -10389,7 +10495,7 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
     sendingRef.current = {entryId,conversationId,requestId};
     setSendingId(conversationId);
     setConversationError('');
-    if (!preserveDraft) setMessage('');
+    setMessage(next.coachDraft);
     transcriptScroll.latest();
     try {
       const reply = await AIService.coach(before, text, {selection:combineSelection,requireRemoteSuccess:true,...(lockedIds?{lockedIds}:{}),...(!coachAvailable?{planOnly:true}:{}),...(requestContext?{requestContext}:{})});
@@ -10449,7 +10555,7 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
       try{
         resolveCoachDayContext(liveState.current,entryIntent);
         if(sendingRef.current){setConversationError('Wait for the current Coach reply before starting another chat.');}
-        else if(pendingCoachWorkflows(liveState.current).length||hasCoachDraft(liveState.current)||message.trim()){
+        else if(pendingCoachWorkflows(liveState.current).length||hasCoachDraft(liveState.current)||draft.current.value.trim()){
           setAskChatIntent(entryIntent);setNewChatConfirm(true);
         }else startContextualChat(entryIntent);
       }catch(e){setConversationError(e.message);}
@@ -10693,7 +10799,7 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
     requestAnimationFrame(()=>composerRef.current?.focus({preventScroll:true}));
   };
   const newConversation = () => {
-    if (pendingCoachWorkflows(liveState.current).length || hasCoachDraft(liveState.current) || message.trim()) setNewChatConfirm(true);
+    if (pendingCoachWorkflows(liveState.current).length || hasCoachDraft(liveState.current) || draft.current.value.trim()) setNewChatConfirm(true);
     else startNewConversation();
   };
   const openConversation = id => { captureCoachNavigation(false); setMenuOpen(false);setHistoryId(id); };
@@ -10847,60 +10953,8 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14m-6-6 6 6 6-6" /></svg>
         </button>
       </div>}
-      {!conversationFromHistory && <form
-        className={`coach-input${canSend ? "" : " is-unavailable"}`}
-        onSubmit={(event) => {
-          event.preventDefault();
-          send(message);
-        }}
-      >
-        {connecting && showConnecting && <div className="coach-connection-status" role="status">
-          <span className="restriction-spinner" aria-hidden="true"/>
-          {availabilityCopy.text}
-        </div>}
-        {dayContext&&<div className="coach-day-context"><span>{coachDayLabel(dayContext.date)} · {dayContext.unresolved?'Schedule needs review':dayContext.workoutName||'Schedule'}</span><button type="button" aria-label={`Remove context for ${coachDayLabel(dayContext.date)}`} onClick={()=>setDayContext(null)}>×</button></div>}
-        <textarea
-          ref={composerRef}
-          rows="1"
-          aria-label="Ask Coach"
-          disabled={!canSend && !connecting}
-          value={message}
-          onChange={(event) => {
-            const draft = event.target.value;
-            setMessage(draft);
-            update((current) => {
-              current.coachDraft = draft;
-              return touchCoachConversation(current, current.activeCoachConversationId, Date.now(), {user:true});
-            });
-          }}
-          onKeyDown={(event) => {
-            if (
-              event.key === "Enter" &&
-              !event.shiftKey &&
-              !event.nativeEvent.isComposing
-            ) {
-              event.preventDefault();
-              if (!sending && canSend && message.trim()) send(message);
-            }
-          }}
-          placeholder={localPlanning?"Plan changes or preferences…":coachAvailable || connecting ? "Ask about your training…" : availabilityCopy?.placeholder}
-        />
-        <Button
-          type="submit"
-          onMouseDown={(event) => {
-            // Keep the keyboard without cancelling WebKit's touch-generated
-            // click (cancelling pointerdown also suppresses that click).
-            if (event.button === 0 && document.activeElement === composerRef.current)
-              event.preventDefault();
-          }}
-          className={`coach-send ${!canSend ? "is-unavailable" : sending ? "is-sending" : message.trim() ? "is-ready" : "is-empty"}`}
-          disabled={sending || !canSend || !message.trim()}
-          aria-label={sending ? "Sending message" : "Send message"}
-          aria-busy={sending}
-        >
-          <span aria-hidden="true">{sending ? "…" : "↑"}</span>
-        </Button>
-      </form>}
+      {!conversationFromHistory && <CoachComposer {...{draft,type,composerRef,canSend,send,connecting,showConnecting,availabilityCopy,
+        dayContext,setDayContext,sending,localPlanning,coachAvailable}}/>}
       </div>
       {(menuOpen || conversationFromHistory) && (
         <section
@@ -10991,7 +11045,7 @@ export function Coach({ state, update, setPage, setDetail, scrollMemory, availab
         <SheetHeader title="New chat" onBack={requestClose} backLabel="Continue current"/>
         <h1 id="coach-new-title">Start a new Coach chat?</h1>
         {pendingCoachWorkflows(state).length > 0 && <p>Your pending review will close without being applied.</p>}
-        {(hasCoachDraft(state) || message.trim()) && <p>Your unsent draft will be discarded.</p>}
+        {(hasCoachDraft(state) || draft.current.value.trim()) && <p>Your unsent draft will be discarded.</p>}
         <p>Your chat history will stay. Applied workout changes stay in place.</p>
         {conversationError && <p role="alert" className="offline-banner">{conversationError}</p>}
         <div className="coach-new-actions"><Button variant="secondary" data-sheet-initial-focus onClick={requestClose}>Keep current chat</Button><Button onClick={()=>startNewConversation(true)}>Start new chat</Button></div>

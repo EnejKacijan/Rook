@@ -252,6 +252,57 @@
 :root .history-import-result-grid { border-bottom:0; }
 :root .exercise-performance-history > .list-row:last-child { border-bottom:0; }
 
+
+/* Flat lists divide adjacent entries. A surrounding sheet or navigation bar
+   already paints its own edge, including while its footer is sticky. */
+:root :is(.list-row,.info-row,.toggle-row,.increment-row,.setting-switch,
+  .rest-duration-setting,.rest-day-choice,.rest-training-option,.move-workout-row,
+  .plan-choice,.plate-inventory-row,.queue-order-option,.flexible-reorder-slot,
+  .custom-exercise-row,.custom-alias-row,.history-import-mapping-row,
+  .plan-diff-row,.training-block-week,.plan-history-version,.gym-profile-row,
+  .adjust-keep-row,.adjust-change-row,.gym-default-choice,.adjust-custom-equipment,
+  .plan-removed-exercise,.appearance-style-choice,.optional-session-note,
+  .weight-history-average-row,.workout-photo-memory,.block-next-change,
+  .plan-warmup-ramp,.plan-warmup-item,.profile-program-entry,.progression-settings-entry):last-child,
+:root :is(.list-row,.info-row,.toggle-row,.increment-row,.setting-switch,.plan-choice,.gym-profile-row,
+  .plate-inventory-row,.plan-removed-exercise,.move-workout-row,.rest-day-choice,.rest-training-option,
+  .plan-warmup-item,.training-block-week,.plan-history-version,.custom-exercise-row,.custom-alias-row):has(+ .sheet-action-footer),
+:root .list-row:has(+ .profile-separated-action),
+:root .list-row:has(+ .review-details),
+:root .list-row:has(+ .rest-up-next),
+:root .list-row:has(+ .optional-session-history),
+:root .setting-switch:has(+ .profile-setting-footer),
+:root .session-log-item:has(+ .complete-done-dock),
+:root .training-block-week:has(+ .training-block-deload),
+:root .gym-profile-row:has(+ .gym-plate-setup-entry),
+:root .custom-exercise-row:has(+ .custom-alias-section),
+:root .appearance-style-choice:has(+ .appearance-credits) {
+  border-bottom-width: 0;
+}
+
+:root :is(.flexible-week-review,.block-outcomes,.temporary-plan-changes) > article:last-child,
+:root :is(.storage-status-summary,.restore-summary,.optional-workout-list,.year-stats dl) > div:last-child,
+:root :is(.scratch-exercise-results,.gym-replacement-default,.plate-nearest,.plan-editor-picker > div,
+  .adjust-saved-gyms,.adjust-check-list,.up-next) > button:last-child,
+:root .year-stack > li:last-child,
+:root .history-import-duplicates > p:last-child,
+:root .flexible-week-sheet .flexible-workout-list > .choice-row:last-child,
+:root .adjust-today-equipment-list .adjust-equipment-item:last-child,
+:root .today-screen .exercise-list-item:last-child,
+:root .coach-screen .adapt-suggestion-row:last-child,
+:root .review-change-row:last-child,
+:root .action-card > :is(.action-card-buttons,.review-change-list,.coach-plan-options,.coach-plan-days,.coach-locks,.coach-plan-week,.optional-workout-list),
+:root .action-card > div:last-child:not(.coach-comparison) {
+  border-bottom-width: 0;
+}
+
+/* Collapsible review rows share one top separator, with no trailing rule
+   from the inner row or the comparison/list wrapper. */
+:root .coach-review-sheet section > .review-details:first-child { border-top-width: 0; }
+:root .coach-plan-card > .coach-plan-week { padding-block: 0; }
+:root .coach-comparison + .coach-plan-week > .review-details:first-child,
+:root .coach-plan-week + .coach-locks > .review-details:first-child { border-top-width: 0; }
+
 /* A standalone badge must not inherit the column layout used for row copy. */
 :root .theme-new-badge { display:inline-flex; flex:0 0 auto; align-self:flex-start; width:max-content; max-width:100%; font-size:12px; }
 :root .list-row .theme-title { display:flex; flex-direction:row; align-items:center; flex-wrap:wrap; gap:8px; }

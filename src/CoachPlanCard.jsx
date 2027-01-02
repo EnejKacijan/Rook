@@ -45,7 +45,7 @@ export function PlanComparison({changes,sl=false}){
 
 export function PlanWeek({plan,state}) {
   const {preview,sl,priorities}=plan;
-  const refresh=plan.scope==='exercises';
+  const refresh=plan.scope==='exercises', repeat=plan.scope==='repeat-week';
   const memory=readCoachMemory(state.coachMemory);
   const names=ids=>ids.map(id=>exerciseCatalog[id]?.name||id).join(', ');
   const avoided=[...new Set([...memory.avoidIds,...(plan.avoidIds||[])])];
@@ -55,7 +55,7 @@ export function PlanWeek({plan,state}) {
     <p className="review-scope">{refresh?(sl?'ZAMENJAVA VAJ':'EXERCISE SWAPS'):sl?'NOV TEDENSKI PLAN':'NEW WEEKLY PLAN'}</p>
     <h3>{preview.name}</h3>
     <p>{sl?'Trenutno':'Current'} · {state.program.name} · {state.program.days.length} {sl?'dni na teden':'days/week'}</p>
-    {!refresh&&<p>{plan.count} {sl?'dni na teden':'days/week'} · {plan.minutes} min · {new Intl.DateTimeFormat(sl?'sl':'en',{month:'short',day:'numeric'}).format(new Date(preview.startDate+'T12:00:00'))}</p>}
+    {!refresh&&<p>{plan.count} {sl?plan.count===1?'dan na teden':'dni na teden':plan.count===1?'day/week':'days/week'}{!repeat && <> · {plan.minutes} min</>} · {new Intl.DateTimeFormat(sl?'sl':'en',{month:'short',day:'numeric'}).format(new Date(preview.startDate+'T12:00:00'))}</p>}
     {!refresh&&priorities.length>0&&<p>{priorities.join(' · ')}</p>}
     {plan.lockedIds?.length>0&&<p>{sl?'Obdrži':'Keep'} · {names(plan.lockedIds)}</p>}
     {avoided.length>0&&<p>{sl?'Brez':'Avoid'} · {names(avoided)}</p>}
@@ -94,7 +94,7 @@ export function CoachPlanCard({state,entry,busy,send,apply,cancel,edit}) {
   const choice=(label,value=label)=><button type="button" key={value} disabled={busy} onClick={()=>send(value)}>{label}</button>;
   return <section className="action-card coach-plan-card" aria-label="Weekly plan">
     {step==='review'&&<PlanWeek plan={plan} state={state}/>}
-    {(step==='review'||step==='locks')&&<div className="coach-locks">
+    {plan.scope!=='repeat-week'&&(step==='review'||step==='locks')&&<div className="coach-locks">
       <ReviewDetails title={(sl?'Obdrži vaje':'Keep exercises')+(locked.length?' · '+locked.length:'')}>
         <p>{sl?'Označene vaje ostanejo v planu. Dan in število serij se lahko spremenita.':'Keep these exercises in your plan. Days and set counts can change.'}</p>
         {[...new Map(planEntries(state.program).map(e=>[e.exerciseId,exerciseName(e)]))].map(([id,name])=>
@@ -110,7 +110,7 @@ export function CoachPlanCard({state,entry,busy,send,apply,cancel,edit}) {
       <button className="button primary" type="button" disabled={busy||dirty} onClick={()=>{
         try{apply();}catch(e){setError(e.message);}
       }}>{sl?'UPORABI PLAN':'APPLY PLAN'}</button>
-      {state.program.trainingBlock?.id&&!state.program.trainingBlock.completed&&plan.scope!=='exercises'&&<>
+      {state.program.trainingBlock?.id&&!state.program.trainingBlock.completed&&!['exercises','repeat-week'].includes(plan.scope)&&<>
         <button type="button" className="button secondary" disabled={busy||dirty} onClick={()=>{
           try{apply(true);}catch(e){setError(e.message);}
         }}>{state.nextCoachBlock?.blockId===state.program.trainingBlock.id?(sl?'Zamenjaj predlog za naslednji blok':'Replace next block draft'):(sl?'Shrani za naslednji blok':'Save for next block')}</button>
@@ -118,6 +118,10 @@ export function CoachPlanCard({state,entry,busy,send,apply,cancel,edit}) {
       </>}
     </>}
     <div className="coach-plan-options">
+      {plan.scope==='repeat-week'&&<>
+        {(plan.logged||plan.both)&&choice(sl?'Po koledarju':'Use calendar',sl?'Kopiraj plan za '+(plan.offset?'prejšnji':'ta')+' teden':'Copy the plan for '+(plan.offset?'last':'this')+' week')}
+        {(!plan.logged||plan.both)&&choice(sl?'Samo opravljeni treningi':'Only completed workouts',sl?'Ponovi treninge, ki sem jih opravil '+(plan.offset?'prejšnji':'ta')+' teden':'Repeat the workouts I completed '+(plan.offset?'last':'this')+' week')}
+      </>}
       {plan.manual&&edit&&<button type="button" disabled={busy} onClick={edit}>{sl?'Odpri urejevalnik':'Edit plan'}</button>}
       {step==='availability'&&(sl?['Samo ta dan','Samo časovna omejitev']:['Only that day','Just the time limit']).map(label=>choice(label))}
       {step==='scope'&&(sl?['Samo vaje','Drug split','Celoten plan']:['Just exercises','Different split','Brand new plan']).map(label=>choice(label))}
@@ -126,7 +130,7 @@ export function CoachPlanCard({state,entry,busy,send,apply,cancel,edit}) {
       {step==='minutes' && [30,45,60,75,90,120].map(time=>choice(time+' min'))}
       {step==='adapt' && choice(sl?`Prilagodi za ${count} dni`:`Adapt for ${count} days`)}
       {(step==='frequency'||step==='adapt') && (allowed||[2,3,4,5,6]).map(n=>choice(sl?n+' dni':n+' days'))}
-      {(step==='review'||step==='split'||step==='adapt'||step==='frequency'&&allowed?.length||plan.recovery) ? choice(sl?step==='review'?'Predlagaj drug plan':'Izberi ti':step==='review'?'Suggest another':'Choose for me') : null}
+      {plan.scope!=='repeat-week'&&(step==='review'||step==='split'||step==='adapt'||step==='frequency'&&allowed?.length||plan.recovery) ? choice(sl?step==='review'?'Predlagaj drug plan':'Izberi ti':step==='review'?'Suggest another':'Choose for me') : null}
     </div>
     <button type="button" className="text-button" disabled={busy} onClick={cancel}>{sl?'Obdrži trenutni plan':'Keep current plan'}</button>
   </section>;

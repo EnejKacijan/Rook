@@ -2,11 +2,11 @@ import { blankState, hydrateStoredState, saveState } from './domain.js';
 import { ACCOUNT_SYNC_SCHEMA, materializeCloudProfile } from './accountSyncModel.js';
 import { ACCOUNT_SYNC_LEDGER_KEY, ensureAccountSyncLedger } from './accountSyncOutbox.js';
 import { createFirebaseSyncAdapter, firebaseConfigured, getFirebaseSyncClient, resolveFirebaseIdentity } from './firebaseSyncClient.js';
-import { INSTALL_META_KEY, PRIMARY_KEY, RECOVERY_KEY, checkpointCurrentLocalState, hasEstablishedData, readLocalState, withStorageTransaction } from './localStateStorage.js';
+import { INSTALL_META_KEY, PRIMARY_KEY, RECOVERY_KEY, JOURNAL_KEY, checkpointCurrentLocalState, hasEstablishedData, readLocalState, withStorageTransaction } from './localStateStorage.js';
 import { stageIndexedWorkouts } from './workoutHistoryPersistence.js';
 import { readProfileSlot } from './accountProfileSlots.js';
-import { activeProfileSlot } from './profileSlotKeys.js';
-import { clearFirstRunAccountClaim, readFirstRunAccountClaim } from './firstRunAccountClaim.js';
+import { ACTIVE_PROFILE_SLOT_KEY, PROFILE_SWITCH_JOURNAL_KEY, PROFILE_SWITCHING_KEY, activeProfileSlot } from './profileSlotKeys.js';
+import { FIRST_RUN_ACCOUNT_CLAIM_KEY, clearFirstRunAccountClaim, readFirstRunAccountClaim } from './firstRunAccountClaim.js';
 import { ACCOUNT_CLOUD_READ_TIMEOUT_MS } from './accountSyncTiming.js';
 import { availableAccountProviders, createAccountProvider } from './accountProviders.js';
 import {authenticateEmailAccount,resetEmailAccountPassword} from './emailAccountAuth.js';
@@ -101,6 +101,20 @@ async function findMissingPrimaryRecovery(startup, { storage, configured, getCli
   } });
 }
 
+// A guest's choice applies to exactly the local setup and anonymous account
+// they saw. Keep the comparison in memory. Never write a blank profile here.
+function captureSetup(storage, startup) {
+  const keys = [PRIMARY_KEY, INSTALL_META_KEY, RECOVERY_KEY, JOURNAL_KEY, ACCOUNT_SYNC_LEDGER_KEY,
+    FIRST_RUN_ACCOUNT_CLAIM_KEY, ACTIVE_PROFILE_SLOT_KEY, PROFILE_SWITCH_JOURNAL_KEY,
+    PROFILE_SWITCHING_KEY, 'rook-account-signed-out-v1'];
+  const values = keys.map(key => storage.getItem(key));
+  const { status, generation } = startup;
+  const profileId = startup.state?.profile?.id;
+  return (store, current) => current.status === status && current.generation === generation
+    && current.state?.profile?.id === profileId
+    && keys.every((key, index) => store.getItem(key) === values[index]);
+}
+
 // This is the only gate that authorizes mounting ROOK's first-run UI. An
 // established local profile opens independently of Auth or Firestore. Empty
 // local state waits for a positively verified current account/cloud result.
@@ -114,10 +128,15 @@ export async function resolveAccountStartup(startup, {
   checkpoint = checkpointCurrentLocalState,
   save = saveState,
   timeoutMs = STARTUP_TIMEOUT_MS,
-  allowStartFresh = false,
+  guestChoice = null,
 } = {}) {
   if (startup?.status === 'error') return findMissingPrimaryRecovery(startup, { storage, configured, getClient, getAdapter, resolveIdentity, readLocal, save, timeoutMs });
   if (!['empty', 'ready'].includes(startup?.status)) return startup;
+  if (guestChoice) {
+    try {
+      if (!guestChoice.matches?.(storage, startup)) return recovery('stale-local-check');
+    } catch { return recovery('local-storage-unavailable'); }
+  }
   let firstRunClaim;
   try { firstRunClaim = readFirstRunAccountClaim(storage); }
   catch { return recovery('account-identity-conflict'); }
@@ -156,11 +175,12 @@ export async function resolveAccountStartup(startup, {
       return { ...startup, firstRunVerified: true, accountCheck: 'user-confirmed-separate-profile' };
     } catch { return recovery('account-check-failed'); }
   }
-  if (startup.status === 'ready' && hasEstablishedData(startup.state)) return recovery('inconsistent-local-profile');
-  let initialRaw, initialMetadata;
+  if (startup.status === 'ready' && (!startup.state?.profile?.id || hasEstablishedData(startup.state))) return recovery('inconsistent-local-profile');
+  let matchesSetup;
   try {
-    initialRaw = storage.getItem(PRIMARY_KEY);
-    initialMetadata = storage.getItem(INSTALL_META_KEY);
+    if (storage.getItem(JOURNAL_KEY) !== null || storage.getItem(PROFILE_SWITCH_JOURNAL_KEY) !== null || storage.getItem(PROFILE_SWITCHING_KEY) === 'true')
+      return recovery('stale-local-check');
+    matchesSetup = captureSetup(storage, startup);
     if (storage.getItem('rook-account-signed-out-v1') === 'true') return recovery('signed-out-account');
   }
   catch { return recovery('local-storage-unavailable'); }
@@ -169,38 +189,45 @@ export async function resolveAccountStartup(startup, {
   try { enabled = configured(); }
   catch { return recovery('account-configuration-error'); }
   if (!enabled) {
-    try { if (firstRunClaim || storage.getItem(ACCOUNT_SYNC_LEDGER_KEY) !== null) return recovery('account-check-unavailable'); }
+    try { if (guestChoice || firstRunClaim || storage.getItem(ACCOUNT_SYNC_LEDGER_KEY) !== null) return recovery('account-check-unavailable'); }
     catch { return recovery('local-storage-unavailable'); }
     return { ...startup, firstRunVerified: true, accountCheck: 'not-configured' };
   }
 
-  let client, identity, remote;
+  let client, identity, remote, uid, anonymous;
   try {
     client = await withTimeout(getClient(), timeoutMs);
     if (!client) return recovery('account-configuration-error');
-    identity = await withTimeout(resolveIdentity(client), timeoutMs);
+    identity = await withTimeout(resolveIdentity(client, { allowAnonymous: !guestChoice }), timeoutMs);
     if (!identity?.user?.uid) return recovery('auth-unavailable');
-    remote = await withTimeout(getAdapter(client).read(identity.user.uid), timeoutMs);
+    uid = identity.user.uid;
+    anonymous = identity.user.isAnonymous;
+    if (guestChoice && (identity.created || anonymous !== true || guestChoice.uid !== uid))
+      return recovery('stale-account-check');
+    remote = await withTimeout(getAdapter(client).read(uid), timeoutMs);
   } catch (error) { return recovery(error?.code || 'account-check-failed'); }
 
-  const uid = identity.user.uid;
-  if (client.auth.currentUser?.uid !== uid) return recovery('stale-account-check');
+  const accountChanged = () => client.auth.currentUser?.uid !== uid || client.auth.currentUser.isAnonymous !== anonymous;
+  if (accountChanged()) return recovery('stale-account-check');
   if (firstRunClaim && (firstRunClaim.uid !== uid ||
       (startup.status === 'ready' && firstRunClaim.profileId !== startup.state.profile.id)))
     return recovery('account-identity-conflict');
-  const current = readLocal(storage, hydrateStoredState);
-  if (storage.getItem(PRIMARY_KEY) !== initialRaw || storage.getItem(INSTALL_META_KEY) !== initialMetadata || current.status !== startup.status ||
-      (current.status === 'ready' && (current.generation !== startup.generation || current.state.profile.id !== startup.state.profile.id))) return recovery('stale-local-check');
-
-  let ledger, ledgerRaw;
+  let current;
   try {
-    ledgerRaw = storage.getItem(ACCOUNT_SYNC_LEDGER_KEY);
+    current = readLocal(storage, hydrateStoredState);
+    if (!matchesSetup(storage, current)) return recovery('stale-local-check');
+  } catch { return recovery('local-storage-unavailable'); }
+
+  let ledger;
+  try {
+    const ledgerRaw = storage.getItem(ACCOUNT_SYNC_LEDGER_KEY);
     if (ledgerRaw !== null) {
       ledger = JSON.parse(ledgerRaw);
       if (!ledger || ledger.version !== 1 || !ledger.profileId || !ledger.accountUid) return recovery('account-identity-conflict');
       if (ledger.accountUid !== uid) return recovery('account-identity-conflict');
     }
   } catch { return recovery('account-identity-conflict'); }
+  if (typeof anonymous !== 'boolean') return recovery('auth-unavailable');
   if (!(remote?.entities instanceof Map)) return recovery('cloud-response-invalid');
   if (remote.profileId !== null && (typeof remote.profileId !== 'string' || !remote.profileId))
     return recovery('cloud-response-invalid');
@@ -224,15 +251,21 @@ export async function resolveAccountStartup(startup, {
         return recovery('account-identity-conflict');
       return { ...startup, firstRunVerified: true, accountCheck: 'verified-new-account', accountUid: uid };
     }
-    // An old persisted anonymous identity with no cloud data is ambiguous.
-    // The user can explicitly start fresh after seeing the recovery surface.
-    if (!identity.created && identity.user.isAnonymous && !allowStartFresh) return recovery('unverified-anonymous-first-run', {
-      allowStartFresh: true, verifiedEmpty: true, setupAlreadyStarted: startup.status === 'ready',
-      ...accountRestoreActions(client),
-    });
+    // Verified empty guest accounts are a normal setup choice, never an
+    // account error. Continuing rechecks both stores and the same identity.
+    if (anonymous === true) {
+      if (firstRunClaim) return recovery('account-identity-conflict');
+      if (!identity.created && !guestChoice) return {
+        status: 'guest-setup', verifiedEmpty: true, setupAlreadyStarted: startup.status === 'ready',
+        guestChoice: { uid, matches: matchesSetup }, ...accountRestoreActions(client),
+      };
+    }
     return { ...startup, firstRunVerified: true, accountCheck: firstRunClaim ? 'verified-new-account' : 'cloud-empty',
       accountUid: uid, ...(firstRunClaim && { firstRunProfileId: firstRunClaim.profileId }) };
   }
+  // Something was saved to this account while the choice was visible.
+  // Leave both copies alone and let a new check follow the normal restore path.
+  if (guestChoice) return recovery('stale-account-check', { cloudFound: true });
   if (firstRunClaim && remote.profileId !== firstRunClaim.profileId)
     return recovery('account-identity-conflict', { cloudFound: true });
   if (remote.accountSchemaVersion !== ACCOUNT_SYNC_SCHEMA || !remote.entities.size) return recovery('cloud-response-invalid', { cloudFound: true });
@@ -244,11 +277,9 @@ export async function resolveAccountStartup(startup, {
     const restored = materializeCloudProfile(base, remote);
     return await withStorageTransaction(async () => {
       const localBeforeWrite = () => {
-        if (client.auth.currentUser?.uid !== uid) return 'stale-account-check';
+        if (accountChanged()) return 'stale-account-check';
         const local = readLocal(storage, hydrateStoredState);
-        if (storage.getItem(PRIMARY_KEY) !== initialRaw || local.status !== startup.status ||
-            storage.getItem(INSTALL_META_KEY) !== initialMetadata || storage.getItem(ACCOUNT_SYNC_LEDGER_KEY) !== ledgerRaw ||
-            (startup.status === 'ready' && local.generation !== startup.generation)) return 'stale-local-check';
+        if (!matchesSetup(storage, local)) return 'stale-local-check';
       };
       const staleBeforeStage = localBeforeWrite();
       if (staleBeforeStage) return recovery(staleBeforeStage, { cloudFound: true });
@@ -260,7 +291,7 @@ export async function resolveAccountStartup(startup, {
       ensureAccountSyncLedger(storage, restored.profile.id, { accountUid: uid });
       if (firstRunClaim) clearFirstRunAccountClaim(storage, uid, firstRunClaim.profileId);
       const verified = readLocal(storage, hydrateStoredState);
-      if (client.auth.currentUser?.uid !== uid) return recovery('stale-account-check', { cloudFound: true });
+      if (accountChanged()) return recovery('stale-account-check', { cloudFound: true });
       if (verified.status !== 'ready' || verified.state.profile.id !== remote.profileId || !verified.state.profile.onboardingComplete) return recovery('cloud-restore-verification-failed', { cloudFound: true });
       return { ...verified, firstRunVerified: false, restoredFromCloud: true };
     });
